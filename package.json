@@ -9,12 +9,20 @@
     "test:ci": "playwright test tests/demo.e2e.spec.js tests/demo.validation.spec.js --project=chromium",
     "test:portal": "playwright test tests --project=chromium --grep-invert @demo",
     "test:all": "playwright test --project=chromium",
-    "report": "playwright show-report"
+    "report": "playwright show-report",
+    "crm:report": "node scripts/crm-daily-report/run-daily-report.js",
+    "crm:report:force": "node scripts/crm-daily-report/run-daily-report.js --force",
+    "crm:report:dry": "node scripts/crm-daily-report/run-daily-report.js --dry-run",
+    "crm:schedule": "powershell -ExecutionPolicy Bypass -File scripts/setup-crm-daily-task.ps1"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
+  "dependencies": {
+    "nodemailer": "^7.0.13",
+    "playwright": "^1.65.1"
+  },
   "devDependencies": {
     "@playwright/test": "^1.64.1",
     "@types/node": "^26.6.6"
