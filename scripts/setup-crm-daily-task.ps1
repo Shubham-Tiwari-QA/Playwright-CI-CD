@@ -14,7 +14,7 @@ $ErrorActionPreference = 'Stop'
 $TaskName = 'ClassMonitor CRM Daily Lead Report'
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $NodeCmd = (Get-Command node -ErrorAction Stop).Source
-$Runner = Join-Path $ProjectRoot 'scripts\crm-daily-report\run-daily-report.js'
+$Runner = Join-Path $ProjectRoot 'scripts\crm-daily-report\send-corrected-report.js'
 $EnvFile = Join-Path $ProjectRoot '.env'
 $LogDir = Join-Path $ProjectRoot 'logs\crm-daily-report'
 

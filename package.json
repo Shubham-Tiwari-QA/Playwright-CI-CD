@@ -10,8 +10,8 @@
     "test:portal": "playwright test tests --project=chromium --grep-invert @demo",
     "test:all": "playwright test --project=chromium",
     "report": "playwright show-report",
-    "crm:report": "node scripts/crm-daily-report/run-daily-report.js",
-    "crm:report:force": "node scripts/crm-daily-report/run-daily-report.js --force",
+    "crm:report": "node scripts/crm-daily-report/send-corrected-report.js",
+    "crm:report:force": "node scripts/crm-daily-report/send-corrected-report.js",
     "crm:report:dry": "node scripts/crm-daily-report/run-daily-report.js --dry-run",
     "crm:schedule": "powershell -ExecutionPolicy Bypass -File scripts/setup-crm-daily-task.ps1"
   },
