@@ -141,13 +141,18 @@ async function main() {
     });
   }
 
-  // Corporate antivirus SSL scan often injects a self-signed cert on this PC.
-  let transporter = createTransport(process.env.SMTP_TLS_REJECT_UNAUTHORIZED !== 'false');
-  console.log('Verifying SMTP...');
+  // Corporate antivirus SSL scan injects a self-signed cert on this PC.
+  // Default to false unless SMTP_TLS_REJECT_UNAUTHORIZED is explicitly "true".
+  const strictTls = process.env.SMTP_TLS_REJECT_UNAUTHORIZED === 'true';
+  let transporter = createTransport(strictTls);
+  console.log(`Verifying SMTP (rejectUnauthorized=${strictTls})...`);
   try {
     await transporter.verify();
   } catch (err) {
     const msg = String(err && err.message ? err.message : err);
+    if (!strictTls) {
+      throw err;
+    }
     if (/self-signed|certificate/i.test(msg)) {
       console.log('Retrying SMTP with TLS rejectUnauthorized=false (local SSL inspection)');
       transporter = createTransport(false);

@@ -190,12 +190,16 @@ FailedDetails: ${env.SF_FAILED_DETAILS}
         // Nodemailer path (same SMTP as CRM). More reliable than Jenkins emailext on this PC.
         try {
           def recipient = (params.SF_EMAIL_TO ?: env.SF_EMAIL_TO ?: 'shubham@classmonitor.com').trim()
-          bat """
-            @echo off
-            set SF_EMAIL_TO=${recipient}
-            set EMAIL_TO=${recipient}
-            call npm run storefront:email
-          """
+          // Antivirus SSL inspection on this PC needs rejectUnauthorized=false.
+          timeout(time: 2, unit: 'MINUTES') {
+            bat """
+              @echo off
+              set SF_EMAIL_TO=${recipient}
+              set EMAIL_TO=${recipient}
+              set SMTP_TLS_REJECT_UNAUTHORIZED=false
+              call npm run storefront:email
+            """
+          }
           echo "Daily site-visit email sent via Nodemailer to ${recipient}"
         } catch (err) {
           echo "NODEMAILER EMAIL FAILED, trying Jenkins emailext: ${err}"
