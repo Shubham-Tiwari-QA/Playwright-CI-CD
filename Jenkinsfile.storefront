@@ -8,6 +8,15 @@ pipeline {
     timeout(time: 30, unit: 'MINUTES')
   }
 
+  // Recipient is editable in the job UI / Build with Parameters. Not stored as a secret.
+  parameters {
+    string(
+      name: 'SF_EMAIL_TO',
+      defaultValue: 'shubham@classmonitor.com',
+      description: 'Email for full daily site-visit report (HTML ZIP attached on build complete)'
+    )
+  }
+
   triggers {
     // Once a day on the Jenkins controller clock.
     cron('H 9 * * *')
@@ -178,36 +187,74 @@ FailedDetails: ${env.SF_FAILED_DETAILS}
           echo "HTML Publisher plugin missing or failed: ${err}"
         }
 
+        // ZIP full Playwright HTML report for the completion email attachment.
         try {
-          emailext(
-            subject: "ClassMonitor daily site visit - Build #${env.BUILD_NUMBER} - ${currentBuild.currentResult} - Passed ${env.SF_PASSED}/${env.SF_TOTAL}",
-            body: """
-              <html><body style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;">
-              <h2>ClassMonitor daily site visit</h2>
-              <table cellpadding="6" cellspacing="0" border="1" style="border-collapse:collapse;">
-                <tr><td><b>Status</b></td><td>${currentBuild.currentResult}</td></tr>
-                <tr><td><b>Build</b></td><td>#${env.BUILD_NUMBER}</td></tr>
-                <tr><td><b>When (IST)</b></td><td>${env.SF_IST_TIME}</td></tr>
-                <tr><td><b>Total</b></td><td>${env.SF_TOTAL}</td></tr>
-                <tr><td><b>Passed</b></td><td>${env.SF_PASSED}</td></tr>
-                <tr><td><b>Failed</b></td><td>${env.SF_FAILED}</td></tr>
-                <tr><td><b>Skipped</b></td><td>${env.SF_SKIPPED}</td></tr>
-                <tr><td><b>Pass %</b></td><td>${env.SF_PASS_PCT}%</td></tr>
-                <tr><td><b>Duration</b></td><td>${env.SF_DURATION}</td></tr>
-                <tr><td><b>Site</b></td><td>https://classmonitor.com</td></tr>
-                <tr><td><b>HTML Report</b></td><td><a href="${env.BUILD_URL}Storefront_20Playwright_20HTML_20Report/">${env.BUILD_URL}Storefront_20Playwright_20HTML_20Report/</a></td></tr>
-                <tr><td><b>Build URL</b></td><td><a href="${env.BUILD_URL}">${env.BUILD_URL}</a></td></tr>
-              </table>
-              <h3>Failed tests</h3>
-              <p>${env.SF_FAILED_DETAILS}</p>
-              </body></html>
-            """,
-            mimeType: 'text/html',
-            to: '${DEFAULT_RECIPIENTS}',
-            attachLog: true
-          )
+          if (fileExists('playwright-report-storefront/index.html')) {
+            bat 'powershell -NoProfile -Command "Compress-Archive -Path playwright-report-storefront\\* -DestinationPath playwright-report-storefront.zip -Force"'
+            archiveArtifacts artifacts: 'playwright-report-storefront.zip,reports/storefront-execution-summary.txt', allowEmptyArchive: true
+          }
         } catch (err) {
-          echo "Email not sent. Configure Extended E-mail Notification in Jenkins: ${err}"
+          echo "HTML report ZIP skipped: ${err}"
+        }
+      }
+
+      script {
+        try {
+          def recipient = (params.SF_EMAIL_TO ?: env.SF_EMAIL_TO ?: '').trim()
+          if (!recipient) {
+            recipient = 'shubham@classmonitor.com'
+          }
+
+          def htmlReportUrl = "${env.BUILD_URL}Storefront_20Playwright_20HTML_20Report/"
+          def testReportUrl = "${env.BUILD_URL}testReport/"
+          def subject = "ClassMonitor daily site visit - Build #${env.BUILD_NUMBER} - ${currentBuild.currentResult} - Passed ${env.SF_PASSED}/${env.SF_TOTAL}"
+          def body = """
+            <html><body style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;">
+            <h2>ClassMonitor daily site visit — full report</h2>
+            <p>Build finished. Summary below. Full Playwright HTML report ZIP is attached.</p>
+            <table cellpadding="6" cellspacing="0" border="1" style="border-collapse:collapse;">
+              <tr><td><b>Project</b></td><td>ClassMonitor-Daily-Site-Visit</td></tr>
+              <tr><td><b>Build Status</b></td><td>${currentBuild.currentResult}</td></tr>
+              <tr><td><b>Build Number</b></td><td>#${env.BUILD_NUMBER}</td></tr>
+              <tr><td><b>When (IST)</b></td><td>${env.SF_IST_TIME}</td></tr>
+              <tr><td><b>Total Tests</b></td><td>${env.SF_TOTAL}</td></tr>
+              <tr><td><b>Passed</b></td><td>${env.SF_PASSED}</td></tr>
+              <tr><td><b>Failed</b></td><td>${env.SF_FAILED}</td></tr>
+              <tr><td><b>Skipped</b></td><td>${env.SF_SKIPPED}</td></tr>
+              <tr><td><b>Pass %</b></td><td>${env.SF_PASS_PCT}%</td></tr>
+              <tr><td><b>Duration</b></td><td>${env.SF_DURATION}</td></tr>
+              <tr><td><b>Site</b></td><td>https://classmonitor.com</td></tr>
+              <tr><td><b>Commit</b></td><td>${env.GIT_COMMIT_SHORT}</td></tr>
+              <tr><td><b>Test Result</b></td><td><a href="${testReportUrl}">${testReportUrl}</a></td></tr>
+              <tr><td><b>HTML Report</b></td><td><a href="${htmlReportUrl}">${htmlReportUrl}</a></td></tr>
+              <tr><td><b>Build URL</b></td><td><a href="${env.BUILD_URL}">${env.BUILD_URL}</a></td></tr>
+            </table>
+            <h3>Pages covered</h3>
+            <ul>
+              <li>Home (/)</li>
+              <li>Login (/login)</li>
+              <li>Playgroup Learning Kit (/playgroup)</li>
+              <li>Nursery Learning Kit (/nursery)</li>
+              <li>Grammar Live Classes (/grammar-live-class)</li>
+              <li>Hindi Live Classes (/hindi-live-class)</li>
+            </ul>
+            <h3>Failed tests</h3>
+            <p>${env.SF_FAILED_DETAILS}</p>
+            <p><b>Attachments:</b> playwright-report-storefront.zip (full HTML report + screenshots)</p>
+            </body></html>
+          """
+
+          emailext(
+            to: recipient,
+            subject: subject,
+            mimeType: 'text/html',
+            body: body,
+            attachmentsPattern: 'playwright-report-storefront.zip,reports/storefront-execution-summary.txt',
+            attachLog: false
+          )
+          echo "Daily site-visit email submitted via SMTP to ${recipient}"
+        } catch (err) {
+          echo "EMAIL NOTIFICATION FAILED (build result unchanged: ${currentBuild.currentResult}): ${err}"
         }
       }
     }
