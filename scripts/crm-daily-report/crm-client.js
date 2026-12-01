@@ -1,6 +1,6 @@
 const path = require('path');
-const { chromium } = require('playwright');
 const { ensureDir, istDateKey } = require('./logger');
+const { launchCrmBrowser, newCrmContext } = require('./browser');
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -404,10 +404,8 @@ async function earliestAvailableFromDate(page, today) {
 
 async function fetchLeadCounts(config, logger) {
   ensureDir(config.artifactDir);
-  const browser = await chromium.launch({ headless: true });
-  const context = await browser.newContext({
-    viewport: { width: 1440, height: 900 },
-  });
+  const browser = await launchCrmBrowser();
+  const context = await newCrmContext(browser);
   const page = await context.newPage();
 
   try {

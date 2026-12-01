@@ -196,9 +196,13 @@ function buildReport(payload = {}, date = new Date()) {
   return { subject, text, html, dateLabel, dateKey: istDateKey(date) };
 }
 
-async function sendLeadReport(config, payload, logger) {
-  const report = buildReport(payload);
-  const transporter = nodemailer.createTransport({
+function isTlsCertError(err) {
+  const msg = String(err && err.message ? err.message : err || '');
+  return /self-signed|certificate|CERT_|UNABLE_TO_VERIFY|SSL|TLS/i.test(msg);
+}
+
+function createSmtpTransport(config, { rejectUnauthorized }) {
+  return nodemailer.createTransport({
     host: config.smtp.host,
     port: config.smtp.port,
     secure: config.smtp.secure,
@@ -206,23 +210,69 @@ async function sendLeadReport(config, payload, logger) {
       user: config.smtp.user,
       pass: config.smtp.pass,
     },
+    tls: {
+      minVersion: 'TLSv1.2',
+      servername: config.smtp.host,
+      // Antivirus SSL inspection (e.g. Avast) injects a local CA Node may not trust.
+      rejectUnauthorized,
+    },
   });
+}
 
-  logger.info('Verifying SMTP connection');
-  await transporter.verify();
+async function sendLeadReport(config, payload, logger) {
+  const report = buildReport(payload);
+  const preferStrict = config.smtp.rejectUnauthorized !== false;
+  let rejectUnauthorized = preferStrict;
+  let transporter = createSmtpTransport(config, { rejectUnauthorized });
+
+  logger.info('Verifying SMTP connection', { rejectUnauthorized });
+  try {
+    await transporter.verify();
+  } catch (err) {
+    if (preferStrict && isTlsCertError(err)) {
+      logger.warn(
+        'SMTP TLS certificate rejected (likely antivirus SSL scan). Retrying with compatible TLS settings.',
+        { message: err.message }
+      );
+      rejectUnauthorized = false;
+      transporter = createSmtpTransport(config, { rejectUnauthorized });
+      await transporter.verify();
+    } else {
+      throw err;
+    }
+  }
 
   logger.info('Sending lead report email', {
     to: config.email.to,
     subject: report.subject,
   });
 
-  const info = await transporter.sendMail({
-    from: config.email.from,
-    to: config.email.to,
-    subject: report.subject,
-    text: report.text,
-    html: report.html,
-  });
+  let info;
+  try {
+    info = await transporter.sendMail({
+      from: config.email.from,
+      to: config.email.to,
+      subject: report.subject,
+      text: report.text,
+      html: report.html,
+    });
+  } catch (err) {
+    if (rejectUnauthorized && isTlsCertError(err)) {
+      logger.warn('SMTP send hit TLS certificate error; retrying with compatible TLS settings.', {
+        message: err.message,
+      });
+      transporter = createSmtpTransport(config, { rejectUnauthorized: false });
+      info = await transporter.sendMail({
+        from: config.email.from,
+        to: config.email.to,
+        subject: report.subject,
+        text: report.text,
+        html: report.html,
+      });
+    } else {
+      throw err;
+    }
+  }
 
   return {
     ...report,

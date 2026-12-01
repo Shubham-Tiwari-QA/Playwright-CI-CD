@@ -53,7 +53,7 @@ Register-ScheduledTask `
   -Trigger $Trigger `
   -Settings $Settings `
   -Principal $Principal `
-  -Description 'Headless Playwright CRM lead fetch + Nodemailer daily email at 6:00 PM IST. Retries on failure; StartWhenAvailable catches missed runs. Duplicate emails prevented by state marker.' `
+  -Description 'Headless Chrome CRM lead fetch + Nodemailer daily email at 6:00 PM IST. Always emails. Retries on failure; StartWhenAvailable catches missed runs.' `
   -Force | Out-Null
 
 # Explicitly enable missed-task catch-up via schtasks XML-compatible settings already set
