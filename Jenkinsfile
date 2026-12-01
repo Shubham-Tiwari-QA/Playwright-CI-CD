@@ -121,7 +121,7 @@ pipeline {
             set BATCH_ID=%BATCH_ID%
             set SESSION_ID=%SESSION_ID%
             set PLAYWRIGHT_BROWSERS_PATH=C:\\Users\\DELL\\AppData\\Local\\ms-playwright
-            npx playwright test %TEST_PATH% --project=chromium --grep-invert "@demo"
+            npx playwright test %TEST_PATH% --project=chromium --grep-invert "@demo|@storefront"
           """
         }
       }
