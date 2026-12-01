@@ -30,13 +30,8 @@ pipeline {
   stages {
     stage('Checkout GitHub') {
       steps {
-        checkout([
-          $class: 'GitSCM',
-          branches: [[name: '*/main']],
-          userRemoteConfigs: [[
-            url: 'https://github.com/Shubham-Tiwari-QA/Playwright-CI-CD.git'
-          ]]
-        ])
+        // Use the branch configured on the Jenkins job (Pipeline script from SCM).
+        checkout scm
         script {
           env.GIT_COMMIT_SHORT = bat(
             script: '@echo off && git rev-parse --short HEAD',
