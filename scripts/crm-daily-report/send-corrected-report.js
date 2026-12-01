@@ -144,6 +144,10 @@ async function main() {
       await shot(page, artifactDir, '02b-fresh-retry');
     }
 
+    const freshRangeDisplay =
+      (await page.locator('#leadsrange').inputValue().catch(() => '')) ||
+      `${freshRange.startFmt} - ${freshRange.endFmt}`;
+
     // ----- Repeat -----
     await page.goto('https://newcrm.classmonitor.com/admin/lead/distribution?assigntype=repeat', {
       waitUntil: 'domcontentloaded',
@@ -203,35 +207,71 @@ async function main() {
       throw new Error(`Bad counts fresh=${fresh.count} repeat=${repeat.count}`);
     }
 
-    console.log('\n========== CORRECTED COUNTS ==========');
+    const reportPayload = {
+      freshCount: fresh.count,
+      repeatCount: repeat.count,
+      fresh: {
+        count: fresh.count,
+        page: 'Data Bank → Lead Distribution',
+        leadType: 'Fresh Leads',
+        dateFilterName: 'Select date range (Time filter / #leadsrange)',
+        dateFrom: freshRange.startFmt,
+        dateTo: freshRange.endFmt,
+        dateRangeDisplay: freshRangeDisplay || `${freshRange.startFmt} - ${freshRange.endFmt}`,
+        filters: [
+          'Lead Type = Fresh Leads',
+          'Time filter = Select date range',
+          `From = ${freshRange.startFmt}`,
+          `To = ${freshRange.endFmt}`,
+          'Source = All (default)',
+        ],
+      },
+      repeat: {
+        count: repeat.count,
+        page: 'Data Bank → Lead Distribution',
+        leadType: 'Repeat Leads',
+        dateFilterName: 'Last Call Before',
+        lastCallBefore: dateLabel,
+        assignBefore: assignVal || '(CRM default / unchanged)',
+        filters: [
+          'Lead Type = Repeat Leads',
+          `Last Call Before = ${dateLabel} (today - 7 days)`,
+          `Assign Before = ${assignVal || '(CRM default / unchanged)'}`,
+          'Assign Before left unchanged by script',
+        ],
+      },
+    };
+
+    console.log('\n========== COUNTS ==========');
     console.log(`Fresh Leads (All Time): ${fresh.count}`);
+    console.log(`Fresh Range: ${freshRange.startFmt} → ${freshRange.endFmt}`);
     console.log(`Repeat Leads (Last 7 Days): ${repeat.count}`);
     console.log(`Last Call Before: ${dateLabel}`);
-    console.log('======================================\n');
+    console.log(`Assign Before (unchanged): ${assignVal || '(empty)'}`);
+    console.log('============================\n');
+    console.log('Sending detailed template email...');
 
-    const mail = await sendLeadReport(
-      config,
-      { freshCount: fresh.count, repeatCount: repeat.count },
-      logger
-    );
+    const mail = await sendLeadReport(config, reportPayload, logger);
 
     markSent(
       config.stateDir,
       {
-        freshCount: fresh.count,
-        repeatCount: repeat.count,
+        ...reportPayload,
         subject: mail.subject,
         messageId: mail.messageId,
-        corrected: true,
-        lastCallBefore: dateLabel,
         evidenceDir: artifactDir,
+        alwaysSend: true,
       },
-      istDateKey()
+      `${istDateKey()}-${Date.now()}`
     );
 
     fs.writeFileSync(
       path.join(artifactDir, 'summary.json'),
-      JSON.stringify({ fresh, repeat, dateLabel, mail: { subject: mail.subject, messageId: mail.messageId } }, null, 2)
+      JSON.stringify(
+        { reportPayload, mail: { subject: mail.subject, messageId: mail.messageId } },
+        null,
+        2
+      )
     );
 
     console.log('EMAIL_SENT_OK');
