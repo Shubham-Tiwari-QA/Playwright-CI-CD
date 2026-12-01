@@ -152,16 +152,9 @@ async function main() {
     await waitLivewire(page);
     await page.locator('#distLastCallBefore').waitFor({ state: 'visible', timeout: 30000 });
 
-    // Clear Assign Before
+    // Leave Assign Before as CRM shows it (do not clear/change).
     const assignVal = await page.locator('#distAssignBefore').inputValue().catch(() => '');
-    if (assignVal) {
-      await page.evaluate(() => {
-        const $ = window.jQuery || window.$;
-        $('#distAssignBefore').val('');
-        if (window.livewire) window.livewire.emit('distAssignBefore', '');
-      });
-      await waitLivewire(page);
-    }
+    logger.info('Assign Before left unchanged', { assignVal });
 
     await page.locator('#distLastCallBefore').click();
     await sleep(800);

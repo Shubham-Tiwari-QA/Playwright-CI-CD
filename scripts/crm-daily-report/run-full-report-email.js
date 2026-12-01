@@ -187,28 +187,10 @@ async function fetchRepeat(page, logger, dir) {
   await waitLivewire(page);
   await page.locator('#distLastCallBefore').waitFor({ state: 'visible', timeout: 30000 });
 
-  // Clear Assign Before (was causing false 0)
+  // Leave Assign Before as CRM shows it (do not clear/change).
   if (await page.locator('#distAssignBefore').isVisible().catch(() => false)) {
     const v = await page.locator('#distAssignBefore').inputValue().catch(() => '');
-    if (v) {
-      logger.info('Clearing Assign Before', { v });
-      await page.locator('#distAssignBefore').click();
-      await sleep(500);
-      const clearBtn = page.locator('.daterangepicker:visible .cancelBtn, .daterangepicker:visible button:has-text("Clear")').last();
-      if (await clearBtn.isVisible().catch(() => false)) {
-        await clearBtn.click();
-      } else {
-        await page.evaluate(() => {
-          const $ = window.jQuery || window.$;
-          $('#distAssignBefore').val('');
-          if (window.livewire) window.livewire.emit('distAssignBefore', '');
-          const p = $('#distAssignBefore').data('daterangepicker');
-          if (p && p.hide) p.hide();
-        });
-        await page.keyboard.press('Escape').catch(() => {});
-      }
-      await waitLivewire(page);
-    }
+    logger.info('Assign Before left unchanged', { v });
   }
 
   await applyDatePicker(
