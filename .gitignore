@@ -3,8 +3,10 @@
 node_modules/
 /test-results/
 /test-results-demo/
+/test-results-storefront/
 /playwright-report/
 /playwright-report-demo/
+/playwright-report-storefront/
 /blob-report/
 /playwright/.cache/
 /playwright/.auth/
