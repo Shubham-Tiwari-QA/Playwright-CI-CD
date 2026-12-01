@@ -85,19 +85,29 @@ pipeline {
         ]
 
         try {
-          if (fileExists('playwright-report-storefront/results.json')) {
-            def parsed = parsePlaywrightStats(readFile('playwright-report-storefront/results.json'))
+          def jsonPath = ['playwright-report-storefront/results.json', 'playwright-report-storefront\\results.json'].find { fileExists(it) }
+          def junitPath = ['playwright-report-storefront/junit.xml', 'playwright-report-storefront\\junit.xml'].find { fileExists(it) }
+
+          // Prefer JUnit for counts — more reliable on Windows Jenkins than JSON stats.
+          if (junitPath) {
+            def parsed = parseJUnitStats(readFile(junitPath))
             stats.passed = parsed.passed
             stats.failed = parsed.failed
             stats.skipped = parsed.skipped
             stats.total = parsed.total
+          }
+          if (jsonPath) {
+            def parsed = parsePlaywrightStats(readFile(jsonPath))
+            if (!junitPath) {
+              stats.passed = parsed.passed
+              stats.failed = parsed.failed
+              stats.skipped = parsed.skipped
+              stats.total = parsed.total
+            }
             stats.failedDetails = parsed.failedDetails
-          } else if (fileExists('playwright-report-storefront/junit.xml')) {
-            def parsed = parseJUnitStats(readFile('playwright-report-storefront/junit.xml'))
-            stats.passed = parsed.passed
-            stats.failed = parsed.failed
-            stats.skipped = parsed.skipped
-            stats.total = parsed.total
+          }
+          if (!jsonPath && !junitPath) {
+            echo 'No storefront results.json or junit.xml found for summary counts'
           }
         } catch (err) {
           echo "Unable to parse storefront report stats: ${err}"
