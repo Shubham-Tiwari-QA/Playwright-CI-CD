@@ -1,14 +1,17 @@
 #!/usr/bin/env node
 /**
- * Re-fetch Fresh + Repeat with proven filters, then email corrected report.
+ * Main CRM daily report runner used by: npm run crm:report
+ * Fetches Fresh + Repeat, always sends detailed HTML email.
+ * Assign Before is left unchanged. Repeat uses Last Call Before = today - 7.
+ * Headless by default. Set CRM_HEADED=1 for a visible browser.
  */
 const fs = require('fs');
 const path = require('path');
-const { chromium } = require('playwright');
 const { loadConfig } = require('./config');
 const { ensureDir, istDateKey, createLogger } = require('./logger');
 const { sendLeadReport } = require('./email');
 const { markSent } = require('./dedupe');
+const { launchCrmBrowser, newCrmContext } = require('./browser');
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
@@ -71,13 +74,8 @@ async function main() {
   const sevenAgo = addDaysToKey(today, -7);
   const dateLabel = formatDMonYYYY(sevenAgo);
 
-  const browser = await chromium.launch({
-    headless: false,
-    channel: 'chrome',
-    slowMo: 220,
-    args: ['--start-maximized'],
-  });
-  const context = await browser.newContext({ viewport: null, ignoreHTTPSErrors: true });
+  const browser = await launchCrmBrowser({ slowMo: 220 });
+  const context = await newCrmContext(browser);
   const page = await context.newPage();
 
   try {
