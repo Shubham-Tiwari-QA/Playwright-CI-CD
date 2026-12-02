@@ -237,7 +237,22 @@ FailedDetails: ${env.CRM_ORDER_FAILED_DETAILS}
 """
       }
 
-      archiveArtifacts artifacts: 'playwright-report-crm-order/**,test-results-crm-order/**,reports/crm-order-execution-summary.txt', allowEmptyArchive: true, fingerprint: true
+      script {
+        // Excel-like sheet: which links / pages were verified in this build.
+        try {
+          bat '''
+            @echo off
+            set BUILD_NUMBER=%BUILD_NUMBER%
+            set BUILD_URL=%BUILD_URL%
+            set CRM_ORDER_LEAD_PHONE=%CRM_ORDER_LEAD_PHONE%
+            call npm run crm-order:sheet
+          '''
+        } catch (err) {
+          echo "Verification Excel sheet skipped: ${err}"
+        }
+      }
+
+      archiveArtifacts artifacts: 'playwright-report-crm-order/**,test-results-crm-order/**,reports/crm-order-execution-summary.txt,reports/crm-order-verified-links.xls,reports/crm-order-verified-links.csv,reports/crm-order-verified-links.json', allowEmptyArchive: true, fingerprint: true
 
       script {
         try {
@@ -318,7 +333,7 @@ FailedDetails: ${env.CRM_ORDER_FAILED_DETAILS}
                 <p>HTML report ZIP attached when available.</p>
                 </body></html>
               """,
-              attachmentsPattern: 'playwright-report-crm-order.zip,reports/crm-order-execution-summary.txt',
+              attachmentsPattern: 'playwright-report-crm-order.zip,reports/crm-order-execution-summary.txt,reports/crm-order-verified-links.xls,reports/crm-order-verified-links.csv',
               attachLog: false
             )
             echo "CRM-order email submitted via Jenkins emailext to ${recipient}"

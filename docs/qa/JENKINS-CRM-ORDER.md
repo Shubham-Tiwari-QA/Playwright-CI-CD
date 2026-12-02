@@ -56,8 +56,21 @@ Chrome channel is forced (`PLAYWRIGHT_CHANNEL=chrome`) so missing Playwright Chr
 | Console | Total / Passed / Failed block |
 | **Test Result** | JUnit case |
 | **CRM Order Playwright HTML Report** | Screenshots / steps |
-| Artifacts | `playwright-report-crm-order.zip`, `crm-order-execution-summary.txt` |
-| Inbox | Status + summary + HTML ZIP |
+| Artifacts | `playwright-report-crm-order.zip`, `crm-order-verified-links.xls` (Excel), CSV, summary |
+| Inbox | Status + **verified links table** + Excel sheet + HTML ZIP |
+
+### Excel verification sheet
+
+After every build, `reports/crm-order-verified-links.xls` lists:
+
+| Column | Meaning |
+| --- | --- |
+| LinkOrPage | What was checked (login, My Leads, Create Order, …) |
+| URL | Link / path |
+| Status | PASS / FAIL / SKIP / NOT RUN |
+| TestCase | Matching Playwright test title |
+
+Open the `.xls` in Excel. Same file is emailed as attachment.
 
 ## What the report counts
 

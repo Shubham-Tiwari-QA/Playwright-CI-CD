@@ -1,6 +1,6 @@
 /**
  * Sends CRM sale → Stagelearn order CI report by SMTP (Nodemailer).
- * Same SMTP keys as storefront / CRM daily report (.env).
+ * Attaches Playwright ZIP + Excel verification sheet (which links/steps passed).
  *
  * Env:
  *   EMAIL_TO / CRM_ORDER_EMAIL_TO
@@ -11,9 +11,9 @@ const fs = require('fs');
 const path = require('path');
 const nodemailer = require('nodemailer');
 const { loadEnvFile } = require('../../utils/helpers');
+const { main: buildVerificationSheet } = require('./build-verification-sheet');
 
 loadEnvFile(path.join(__dirname, '..', '..', '.env'));
-// Jenkins workspace may not contain .env (gitignored). Fall back to local project copy.
 loadEnvFile('E:\\ClassMonitor-Automation\\.env');
 
 function readSummary(summaryPath) {
@@ -56,12 +56,42 @@ function istStamp() {
   }).format(new Date());
 }
 
+function statusColor(status) {
+  if (status === 'PASS') return '#0a7a32';
+  if (status === 'FAIL') return '#b42318';
+  if (status === 'SKIP') return '#b54708';
+  return '#667085';
+}
+
+function verificationTableHtml(rows) {
+  if (!rows || !rows.length) return '<p>No verification rows.</p>';
+  const body = rows
+    .map(
+      (r) => `<tr>
+      <td>${r.SNo}</td>
+      <td>${String(r.LinkOrPage).replace(/</g, '&lt;')}</td>
+      <td style="font-size:12px">${String(r.URL).replace(/</g, '&lt;')}</td>
+      <td style="color:${statusColor(r.Status)};font-weight:700">${r.Status}</td>
+      <td style="font-size:12px">${String(r.TestCase || '-').replace(/</g, '&lt;')}</td>
+    </tr>`
+    )
+    .join('');
+  return `<table cellpadding="6" cellspacing="0" border="1" style="border-collapse:collapse;width:100%">
+    <tr style="background:#f2f4f7">
+      <th>#</th><th>Link / Page verified</th><th>URL / Path</th><th>Status</th><th>Test case</th>
+    </tr>
+    ${body}
+  </table>`;
+}
+
 async function main() {
   const root = path.join(__dirname, '..', '..');
   const reportDir = path.join(root, 'playwright-report-crm-order');
   const zipPath = path.join(root, 'playwright-report-crm-order.zip');
   const summaryPath = path.join(root, 'reports', 'crm-order-execution-summary.txt');
   const junitPath = path.join(reportDir, 'junit.xml');
+  const xlsPath = path.join(root, 'reports', 'crm-order-verified-links.xls');
+  const csvPath = path.join(root, 'reports', 'crm-order-verified-links.csv');
 
   if (!fs.existsSync(path.join(reportDir, 'index.html')) && !fs.existsSync(zipPath)) {
     throw new Error(
@@ -75,6 +105,15 @@ async function main() {
       `powershell -NoProfile -Command "Compress-Archive -Path '${reportDir}\\*' -DestinationPath '${zipPath}' -Force"`,
       { stdio: 'inherit' }
     );
+  }
+
+  // Excel-like sheet: which links/steps verified in this build.
+  let sheetRows = [];
+  try {
+    const sheet = buildVerificationSheet();
+    sheetRows = sheet.rows || [];
+  } catch (err) {
+    console.warn('Verification sheet build skipped:', err.message || err);
   }
 
   const counts = parseCountsFromJunit(junitPath);
@@ -101,6 +140,8 @@ async function main() {
     (counts.total ? ((counts.passed * 100) / counts.total).toFixed(2) : '0.00');
   const buildUrl = parseSummaryField(summaryText, 'BuildURL') || process.env.BUILD_URL || '';
   const phone = parseSummaryField(summaryText, 'LeadPhone') || process.env.DEVCRM_LEAD_PHONE || '';
+  const sheetPass = sheetRows.filter((r) => r.Status === 'PASS').length;
+  const sheetFail = sheetRows.filter((r) => r.Status === 'FAIL').length;
 
   const subject = `CRM→Stagelearn Order CI - Build #${build} - ${status} - Passed ${counts.passed}/${counts.total}`;
 
@@ -112,18 +153,16 @@ async function main() {
       <tr><td><b>Build</b></td><td>#${build}</td></tr>
       <tr><td><b>When (IST)</b></td><td>${istStamp()}</td></tr>
       <tr><td><b>Lead phone</b></td><td>${phone || 'from .env'}</td></tr>
-      <tr><td><b>Total</b></td><td>${counts.total}</td></tr>
+      <tr><td><b>Total tests</b></td><td>${counts.total}</td></tr>
       <tr><td><b>Passed</b></td><td>${counts.passed}</td></tr>
       <tr><td><b>Failed</b></td><td>${counts.failed}</td></tr>
-      <tr><td><b>Skipped</b></td><td>${counts.skipped}</td></tr>
       <tr><td><b>Pass %</b></td><td>${passPct}%</td></tr>
+      <tr><td><b>Links verified (PASS)</b></td><td>${sheetPass}/${sheetRows.length} (FAIL ${sheetFail})</td></tr>
       ${buildUrl ? `<tr><td><b>Build URL</b></td><td><a href="${buildUrl}">${buildUrl}</a></td></tr>` : ''}
     </table>
-    <h3>Summary</h3>
-    <pre style="background:#f6f8fa;padding:12px;border-radius:6px">${summaryText
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')}</pre>
-    <p>Playwright HTML report ZIP is attached when available.</p>
+    <h3>Verified links / pages (Excel attached)</h3>
+    ${verificationTableHtml(sheetRows)}
+    <p style="margin-top:12px">Attachments: <b>crm-order-verified-links.xls</b> (open in Excel), CSV, Playwright HTML ZIP.</p>
   </body></html>`;
 
   const transporter = nodemailer.createTransport({
@@ -140,6 +179,12 @@ async function main() {
   });
 
   const attachments = [];
+  if (fs.existsSync(xlsPath)) {
+    attachments.push({ filename: 'crm-order-verified-links.xls', path: xlsPath });
+  }
+  if (fs.existsSync(csvPath)) {
+    attachments.push({ filename: 'crm-order-verified-links.csv', path: csvPath });
+  }
   if (fs.existsSync(zipPath)) {
     attachments.push({ filename: 'playwright-report-crm-order.zip', path: zipPath });
   }
@@ -160,6 +205,7 @@ async function main() {
   console.log(`To: ${to}`);
   console.log(`Subject: ${subject}`);
   console.log(`MessageId: ${info.messageId}`);
+  console.log(`Excel sheet attached: ${fs.existsSync(xlsPath)}`);
 }
 
 main().catch((err) => {
