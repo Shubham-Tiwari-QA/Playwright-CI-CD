@@ -7,10 +7,20 @@ node_modules/
 /playwright-report/
 /playwright-report-demo/
 /playwright-report-storefront/
+/playwright-report-crm-order/
+/playwright-report-*.zip
 /blob-report/
 /playwright/.cache/
 /playwright/.auth/
 /artifacts/
+
+# Local scratch / probes / logs
+.tmp-*
+jmeter.log
+/reports/crm-order-verified-links.*
+/reports/*.xls
+/reports/*.csv
+/reports/*.json
 
 # Local secrets. Copy .env.example to .env.
 .env
