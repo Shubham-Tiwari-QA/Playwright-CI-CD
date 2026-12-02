@@ -39,7 +39,7 @@ test.describe('Stagelearn create order from CRM sale phone @stagelearn', () => {
 
     await test.step('Verify order exists for CRM sale phone', async () => {
       await admin.assertOrderExistsForPhone();
-      await expect(page.getByText(new RegExp(config.phone10))).toBeVisible();
+      await expect(page.getByText(new RegExp(config.phone10)).first()).toBeVisible();
     });
   });
 });

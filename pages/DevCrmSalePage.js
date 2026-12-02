@@ -36,42 +36,44 @@ class DevCrmSalePage {
     await this.openMyLeads();
     const query = phone || this.config.leadSearch || this.config.leadPhone;
     const digits = String(query).replace(/\D/g, '').slice(-10);
+    if (!digits || digits.length < 10) {
+      throw new Error(`Invalid DEVCRM_LEAD_PHONE in .env: "${query}"`);
+    }
+
     const search = this.page.getByPlaceholder(/Search name or phone/i);
+    const queries = [digits, `91${digits}`, String(query).replace(/\D/g, '')];
 
-    // UI stores phones like "91 8319779127" — search with last 10 digits.
-    await search.fill(digits);
-    await search.press('Enter');
-    await this.page.waitForTimeout(2000);
-
-    let phoneCell = this.page
-      .locator('table tbody tr td, table tbody tr a, table tbody tr button')
-      .filter({ hasText: new RegExp(digits) })
-      .first();
-
-    if (!(await phoneCell.isVisible().catch(() => false))) {
-      // Fallback: clear search and pick matching / first phone in the list.
+    let phoneCell = null;
+    for (const q of queries) {
       await search.fill('');
+      await search.fill(q);
       await search.press('Enter');
       await this.page.waitForTimeout(2000);
-      phoneCell = this.page
-        .locator('table tbody tr')
-        .filter({ hasText: new RegExp(digits) })
-        .locator('td, a, button')
-        .filter({ hasText: new RegExp(digits) })
-        .first();
-      if (!(await phoneCell.isVisible().catch(() => false))) {
-        phoneCell = this.page
-          .locator('table tbody tr')
-          .first()
+
+      const row = this.page.locator('table tbody tr').filter({ hasText: new RegExp(digits) }).first();
+      if (await row.isVisible().catch(() => false)) {
+        phoneCell = row
           .locator('td, a, button')
-          .filter({ hasText: /\d{10}/ })
+          .filter({ hasText: new RegExp(digits) })
           .first();
+        break;
       }
     }
 
-    await expect(phoneCell, `Lead not found for ${query}`).toBeVisible({ timeout: 15000 });
+    // Never fall back to another lead — wrong phone breaks Stagelearn Create Order.
+    await expect(
+      phoneCell,
+      `Lead not found in CRM for .env phone ${digits}. Put a real My Leads number in DEVCRM_LEAD_PHONE.`
+    ).toBeVisible({ timeout: 15000 });
+
     await phoneCell.click();
     await this.page.waitForTimeout(1000);
+
+    // Guard: lead detail must still show the same phone.
+    const detailHasPhone = await this.page.getByText(new RegExp(digits)).first().isVisible().catch(() => false);
+    if (!detailHasPhone) {
+      throw new Error(`Opened lead does not show phone ${digits} — aborting to avoid wrong sale`);
+    }
   }
 
   async startSaleCall() {
@@ -142,11 +144,93 @@ class DevCrmSalePage {
     return visible;
   }
 
+  qtySpin(index) {
+    return this.page
+      .getByRole('spinbutton', { name: /^Quantity$/i })
+      .nth(index);
+  }
+
+  priceSpin(index) {
+    return this.page
+      .getByRole('spinbutton', { name: /Package Price/i })
+      .nth(index);
+  }
+
+  async waitForLivewireIdle() {
+    const loading = this.page.locator('[wire\\:loading\\.flex], [wire\\:loading]').first();
+    // Overlay can flash; wait until gone (or short timeout).
+    await loading.waitFor({ state: 'hidden', timeout: 30000 }).catch(() => {});
+    await this.page.waitForTimeout(200);
+  }
+
+  async fillLivewireNumber(locator, value) {
+    const text = String(value);
+    await this.waitForLivewireIdle();
+    await expect(locator).toBeVisible({ timeout: 10000 });
+    await locator.click({ force: true });
+    await locator.fill('');
+    await locator.fill(text);
+    // Livewire wire:model.debounce needs blur + idle.
+    await locator.press('Tab').catch(() => {});
+    await this.waitForLivewireIdle();
+    const current = await locator.inputValue().catch(() => '');
+    if (String(current).trim() !== text) {
+      await locator.click({ force: true });
+      await locator.press('Control+A').catch(() => {});
+      await locator.type(text, { delay: 40 });
+      await locator.press('Tab').catch(() => {});
+      await this.waitForLivewireIdle();
+    }
+  }
+
+  async ensurePackageQuantities() {
+    const { package1, package2 } = this.config;
+    const qtyCount = await this.page.getByRole('spinbutton', { name: /^Quantity$/i }).count();
+
+    if (qtyCount >= 1) {
+      await this.fillLivewireNumber(this.qtySpin(0), package1.quantity);
+      await this.fillLivewireNumber(this.priceSpin(0), package1.price);
+    }
+    if (qtyCount >= 2) {
+      // Row 1 qty is cleared often after track/price Livewire re-renders — retry until stuck.
+      for (let attempt = 1; attempt <= 4; attempt += 1) {
+        await this.fillLivewireNumber(this.qtySpin(1), package2.quantity);
+        await this.fillLivewireNumber(this.priceSpin(1), package2.price);
+        // wire:model.debounce.1000ms — wait past debounce then verify.
+        await this.page.waitForTimeout(1300);
+        await this.waitForLivewireIdle();
+        const qtyVal = String(await this.qtySpin(1).inputValue().catch(() => '')).trim();
+        const priceVal = String(await this.priceSpin(1).inputValue().catch(() => '')).trim();
+        if (qtyVal === String(package2.quantity) && priceVal === String(package2.price)) {
+          break;
+        }
+      }
+    }
+  }
+
+  async shippingDialogVisible() {
+    return this.page
+      .getByRole('textbox', { name: 'Name', exact: true })
+      .or(this.page.getByText(/Add Shipping Information/i))
+      .or(this.page.getByRole('textbox', { name: 'Pincode' }))
+      .or(this.page.getByRole('button', { name: 'Proceed' }))
+      .or(this.page.locator('select[name="shipping_country"]'))
+      .first()
+      .isVisible()
+      .catch(() => false);
+  }
+
   /**
    * Codegen lines 31-45: package qty/price, add more, second package, child, save.
+   * Re-fills quantities before Save — Livewire often clears row 0 after Add More / track select.
    */
   async fillPackagesAndSave() {
     const { package1, package2, childName, parentName } = this.config;
+
+    // Re-run / already saved: shipping may already be open.
+    if (await this.shippingDialogVisible()) {
+      return;
+    }
 
     const pkg1Select = this.page.locator('select[wire\\:model="packageRows.0.package_id"]');
     await expect(pkg1Select, 'Package row 0 select missing').toBeVisible({ timeout: 15000 });
@@ -163,13 +247,9 @@ class DevCrmSalePage {
       await pkg1Select.selectOption(firstValue);
     }
     await this.page.waitForTimeout(1000);
-
-    const qty0 = this.page.getByPlaceholder('Quantity').first();
-    await qty0.fill(String(package1.quantity));
-    const price0 = this.page.getByPlaceholder('Package Price').first();
-    await price0.fill(String(package1.price));
-    // Debounced Livewire models need a short wait after fill.
-    await this.page.waitForTimeout(1200);
+    await this.fillLivewireNumber(this.qtySpin(0), package1.quantity);
+    await this.fillLivewireNumber(this.priceSpin(0), package1.price);
+    await this.page.waitForTimeout(800);
 
     const overlay = this.page.locator('.py-4-none > .fixed');
     if (await overlay.count()) {
@@ -185,55 +265,64 @@ class DevCrmSalePage {
       timeout: 15000,
     });
     await pkg2Select.selectOption(String(package2.value));
-    await this.page.waitForTimeout(1200);
+    await this.waitForLivewireIdle();
+    await this.page.waitForTimeout(1000);
 
     if (package2.trackValue) {
-      const trackSelect = this.page.locator('select').filter({
-        has: this.page.locator(`option[value="${package2.trackValue}"]`),
-      });
-      // Prefer a newly appeared track select that is not package_id.
-      const candidates = this.page.locator('select').filter({
-        hasText: /.*/,
-      });
+      let trackSelected = false;
+      const candidates = this.page.locator('select');
       const count = await candidates.count();
       for (let i = 0; i < count; i += 1) {
         const sel = candidates.nth(i);
-        const model = await sel.getAttribute('wire:model');
-        if (model && model.includes('packageRows.1') && model.includes('track')) {
+        if (!(await sel.isVisible().catch(() => false))) continue;
+        const model = (await sel.getAttribute('wire:model')) || '';
+        const hasTrackOption = await sel
+          .locator(`option[value="${package2.trackValue}"]`)
+          .count();
+        if (
+          (model.includes('packageRows.1') && model.toLowerCase().includes('track')) ||
+          (!model.includes('package_id') && hasTrackOption)
+        ) {
           await sel.selectOption(String(package2.trackValue));
+          trackSelected = true;
           break;
         }
       }
-      if (await trackSelect.count()) {
-        // no-op if already selected above
+      if (!trackSelected) {
+        // Fallback: any visible select that still says "Select Track"
+        const trackSelect = this.page.locator('select').filter({ hasText: /Select Track/i }).last();
+        if (await trackSelect.isVisible().catch(() => false)) {
+          await trackSelect.selectOption(String(package2.trackValue));
+        }
       }
-      await this.page.waitForTimeout(800);
+      await this.waitForLivewireIdle();
+      await this.page.waitForTimeout(1000);
     }
 
-    const qty1 = this.page.getByPlaceholder('Quantity').nth(1);
-    await expect(qty1, 'Package row 1 quantity missing').toBeVisible({ timeout: 10000 });
-    await qty1.fill(String(package2.quantity));
-    const price1 = this.page.getByPlaceholder('Package Price').nth(1);
-    await expect(price1, 'Package row 1 price missing').toBeVisible({ timeout: 10000 });
-    await price1.fill(String(package2.price));
-    await this.page.waitForTimeout(1200);
-    if (parentName) {
-      const parent = this.page.getByRole('textbox', { name: /Parent Name/i });
-      if (await parent.count()) {
-        await parent.click();
-        await parent.fill(parentName);
-      }
+    // Critical: re-apply ALL qty/price after Livewire re-renders rows.
+    await this.ensurePackageQuantities();
+    await this.page.waitForTimeout(800);
+
+    const parent = this.page
+      .getByPlaceholder(/Parent Name/i)
+      .or(this.page.getByRole('textbox', { name: /Parent Name/i }));
+    if (await parent.first().isVisible().catch(() => false)) {
+      await parent.first().click({ force: true });
+      await parent.first().fill(parentName || 'Test Parent');
     }
 
-    const child = this.page.getByRole('textbox', { name: 'Child Name', exact: true });
-    await child.click();
-    await child.fill(childName);
+    const child = this.page
+      .getByRole('textbox', { name: 'Child Name', exact: true })
+      .or(this.page.getByPlaceholder(/^Child Name$/i));
+    await child.first().click();
+    await child.first().fill(childName);
 
     if (this.config.childAge) {
-      const age = this.page.getByPlaceholder(/Child Age/i);
+      const age = this.page
+        .getByRole('spinbutton', { name: /Child Age/i })
+        .or(this.page.getByPlaceholder(/Child Age/i));
       if (await age.count()) {
-        await age.first().click();
-        await age.first().fill(String(this.config.childAge));
+        await this.fillLivewireNumber(age.first(), this.config.childAge);
       }
     }
 
@@ -246,20 +335,46 @@ class DevCrmSalePage {
     }
 
     const save = this.page.getByRole('button', { name: /^Save$/i }).last();
-    await save.scrollIntoViewIfNeeded();
-    await save.click();
-    await this.page.waitForTimeout(2500);
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      if (await this.shippingDialogVisible()) {
+        return;
+      }
 
-    const shippingVisible = await this.page
-      .getByRole('textbox', { name: 'Name', exact: true })
-      .or(this.page.getByText(/Add Shipping Information/i))
-      .first()
-      .isVisible()
-      .catch(() => false);
+      await this.ensurePackageQuantities();
+      const formError = this.page.getByText(/Quantity is required|Package price is required/i);
+      if (await formError.isVisible().catch(() => false)) {
+        await this.ensurePackageQuantities();
+        await this.page.waitForTimeout(800);
+      }
 
-    if (!shippingVisible) {
-      // Retry once — Livewire sometimes needs a second Save after dependent fields load.
-      await save.click();
+      // Preferred days often block Save unless skipped.
+      const skipSlots = this.page.getByLabel(/Didn'?t find suitable time slots/i);
+      if (await skipSlots.count()) {
+        await skipSlots.check().catch(async () => {
+          await skipSlots.click({ force: true });
+        });
+      }
+
+      await this.waitForLivewireIdle();
+      await save.scrollIntoViewIfNeeded().catch(() => {});
+      await save.click({ force: true });
+      await this.page.waitForTimeout(2500);
+      await this.waitForLivewireIdle();
+
+      if (await this.shippingDialogVisible()) {
+        return;
+      }
+
+      // Still on sale form — fix validation and retry Save.
+      if (await formError.isVisible().catch(() => false)) {
+        continue;
+      }
+    }
+
+    if (!(await this.shippingDialogVisible())) {
+      await this.ensurePackageQuantities();
+      await this.waitForLivewireIdle();
+      await save.click({ force: true });
       await this.page.waitForTimeout(2500);
     }
   }
@@ -269,6 +384,16 @@ class DevCrmSalePage {
    */
   async fillShippingAndProceed() {
     const ship = this.config.shipping;
+
+    // Sale form may still be open if qty validation failed — one last repair.
+    if (!(await this.shippingDialogVisible())) {
+      const qtyError = this.page.getByText(/Quantity is required/i);
+      if (await qtyError.isVisible().catch(() => false)) {
+        await this.ensurePackageQuantities();
+        await this.page.getByRole('button', { name: /^Save$/i }).last().click();
+        await this.page.waitForTimeout(2500);
+      }
+    }
 
     const shippingRoot = this.page
       .locator('.modal, [role="dialog"], div')
@@ -280,8 +405,11 @@ class DevCrmSalePage {
       .or(shippingRoot.getByPlaceholder(/^Name$/i))
       .or(this.page.locator('input[name*="shipping_name" i], input[name="name"]').last());
 
-    await expect(name.first(), 'Shipping Name field missing after Save').toBeVisible({
-      timeout: 30000,
+    await expect(
+      name.first(),
+      'Shipping Name field missing after Save (check package quantities in .env / SALE form)'
+    ).toBeVisible({
+      timeout: 45000,
     });
     await name.first().click();
     await name.first().fill(ship.name);
@@ -311,6 +439,18 @@ class DevCrmSalePage {
     await pincode.fill(ship.pincode);
 
     await this.page.getByRole('button', { name: 'Proceed' }).click();
+    await this.page.waitForLoadState('networkidle', { timeout: 60000 }).catch(() => {});
+    await this.page.waitForTimeout(2000);
+
+    // Confirm shipping dialog closed / sale accepted (toast or dialog gone).
+    const shippingStillOpen = await this.page
+      .getByRole('button', { name: 'Proceed' })
+      .isVisible()
+      .catch(() => false);
+    if (shippingStillOpen) {
+      await this.page.getByRole('button', { name: 'Proceed' }).click().catch(() => {});
+      await this.page.waitForTimeout(2000);
+    }
   }
 }
 

@@ -45,7 +45,8 @@ function loadDevCrmSaleConfig() {
     },
     childName: env('DEVCRM_CHILD_NAME', 'tyest'),
     childAge: env('DEVCRM_CHILD_AGE', '2'),
-    parentName: env('DEVCRM_PARENT_NAME', ''),
+    // CRM SALE form requires Parent Name — default so empty .env never blocks Save.
+    parentName: env('DEVCRM_PARENT_NAME', 'Test Parent'),
     shipping: {
       name: env('DEVCRM_SHIP_NAME', 'shubha'),
       email: env('DEVCRM_SHIP_EMAIL', 'shubham@yopmail.com'),

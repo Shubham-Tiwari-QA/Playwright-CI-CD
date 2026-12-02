@@ -32,9 +32,12 @@ function loadStagelearnOrderConfig() {
     // Number that got SALE in CRM — order must be created for this phone
     phone: phoneRaw,
     phone10,
-    packagesButton: env('STAGELEARN_PACKAGES_BUTTON', 'packages ( 2 )'),
+    packagesButton: env('STAGELEARN_PACKAGES_BUTTON', 'packages'),
     createOrderText: env('STAGELEARN_CREATE_ORDER_TEXT', 'Create Order'),
     confirmButton: env('STAGELEARN_CONFIRM_BUTTON', 'Yes, Confirmed!'),
+    // CRM→Stagelearn subscription sync can lag after SALE + shipping.
+    syncTimeoutMs: Number(env('STAGELEARN_SYNC_TIMEOUT_MS', '180000')) || 180000,
+    pollMs: Number(env('STAGELEARN_POLL_MS', '5000')) || 5000,
   };
 }
 
