@@ -56,7 +56,8 @@ npm test                 # demo specs, headed when CI is not set
 npm run test:headed      # demo specs, forced headed
 npm run test:ci          # demo specs, headless, one retry
 npm run report           # open the HTML report
-npm run test:portal      # existing portal specs, excluding @demo
+npm run test:portal      # existing portal specs, excluding @demo and @storefront
+npm run test:storefront  # daily classmonitor.com login + 2 kits + 2 live classes
 npm run test:all         # portal specs and demo specs
 ```
 
@@ -88,6 +89,27 @@ Jenkinsfile
 `EnrollmentPage` is the confirmation state on `/demo` after `/demo/store`. It is not a separate checkout page.
 
 Each run builds a new Indian mobile (`9` plus a time-based suffix) and an `example.com` address. The executive defaults to staging user **Test 1**. The package defaults to **Demo Checking**. Override both in `.env` if those records change.
+
+## Daily website visit (separate Jenkins job)
+
+`tests/storefront/daily-product.spec.js` only opens these pages on `https://classmonitor.com`:
+
+- `/` home
+- `/login`
+- `/playgroup` and `/nursery` (2 learning kits)
+- `/grammar-live-class` and `/hindi-live-class` (2 live classes)
+
+No OTP. No buy flow. Visit + load check only. Screenshots attach to the report.
+
+```powershell
+npm run test:storefront
+```
+
+**Separate Jenkins job** (not the teacher/demo pipeline):
+
+- Script path: `Jenkinsfile.storefront`
+- Cron: once a day (`H 9 * * *`)
+- Setup steps: `docs/qa/JENKINS-STOREFRONT-DAILY.md`
 
 ## Jenkins
 

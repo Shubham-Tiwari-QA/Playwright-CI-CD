@@ -1,0 +1,295 @@
+pipeline {
+  agent any
+
+  options {
+    timestamps()
+    disableConcurrentBuilds()
+    buildDiscarder(logRotator(numToKeepStr: '30', artifactNumToKeepStr: '14'))
+    timeout(time: 30, unit: 'MINUTES')
+  }
+
+  // Recipient is editable in the job UI / Build with Parameters. Not stored as a secret.
+  parameters {
+    string(
+      name: 'SF_EMAIL_TO',
+      defaultValue: 'shubham@classmonitor.com',
+      description: 'Email for full daily site-visit report (HTML ZIP attached on build complete)'
+    )
+  }
+
+  triggers {
+    // Once a day on the Jenkins controller clock.
+    cron('H 9 * * *')
+  }
+
+  environment {
+    CI = 'true'
+    NODE_OPTIONS = '--use-system-ca'
+    PLAYWRIGHT_BROWSERS_PATH = 'C:\\Users\\DELL\\AppData\\Local\\ms-playwright'
+    SITE_BASE_URL = 'https://classmonitor.com'
+    PLAYWRIGHT_HTML_REPORT = 'playwright-report-storefront'
+    PLAYWRIGHT_JSON_OUTPUT = 'playwright-report-storefront\\results.json'
+    PLAYWRIGHT_JUNIT_OUTPUT = 'playwright-report-storefront\\junit.xml'
+    PLAYWRIGHT_OUTPUT_DIR = 'test-results-storefront'
+    GIT_CONFIG_COUNT = '1'
+    GIT_CONFIG_KEY_0 = 'http.sslBackend'
+    GIT_CONFIG_VALUE_0 = 'schannel'
+  }
+
+  stages {
+    stage('Checkout GitHub') {
+      steps {
+        // Use the branch configured on the Jenkins job (Pipeline script from SCM).
+        checkout scm
+        script {
+          env.GIT_COMMIT_SHORT = bat(
+            script: '@echo off && git rev-parse --short HEAD',
+            returnStdout: true
+          ).trim()
+        }
+      }
+    }
+
+    stage('Install dependencies') {
+      steps {
+        bat 'npm ci'
+      }
+    }
+
+    stage('Install Playwright Chromium') {
+      steps {
+        bat 'npx playwright install chromium'
+      }
+    }
+
+    stage('Daily site visit') {
+      steps {
+        catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
+          bat '''
+            @echo off
+            set CI=true
+            set SITE_BASE_URL=%SITE_BASE_URL%
+            set PLAYWRIGHT_BROWSERS_PATH=%PLAYWRIGHT_BROWSERS_PATH%
+            set PLAYWRIGHT_HTML_REPORT=%PLAYWRIGHT_HTML_REPORT%
+            set PLAYWRIGHT_JSON_OUTPUT=%PLAYWRIGHT_JSON_OUTPUT%
+            set PLAYWRIGHT_JUNIT_OUTPUT=%PLAYWRIGHT_JUNIT_OUTPUT%
+            set PLAYWRIGHT_OUTPUT_DIR=%PLAYWRIGHT_OUTPUT_DIR%
+            call npm run test:storefront
+          '''
+        }
+      }
+    }
+  }
+
+  post {
+    always {
+      script {
+        def stats = [
+          total  : 0,
+          passed : 0,
+          failed : 0,
+          skipped: 0,
+          percent: '0.00',
+          failedDetails: 'None'
+        ]
+
+        try {
+          def junitPath = ['playwright-report-storefront/junit.xml', 'playwright-report-storefront\\junit.xml'].find { fileExists(it) }
+
+          // Prefer JUnit for counts. Avoid JsonSlurperClassic — Jenkins sandbox blocks it.
+          if (junitPath) {
+            def parsed = parseJUnitStats(readFile(junitPath))
+            stats.passed = parsed.passed
+            stats.failed = parsed.failed
+            stats.skipped = parsed.skipped
+            stats.total = parsed.total
+          } else {
+            echo 'No storefront junit.xml found for summary counts'
+          }
+        } catch (err) {
+          echo "Unable to parse storefront report stats: ${err}"
+        }
+
+        if (stats.total > 0) {
+          stats.percent = String.format('%.2f', (stats.passed * 100.0) / stats.total)
+        }
+
+        env.SF_TOTAL = "${stats.total}"
+        env.SF_PASSED = "${stats.passed}"
+        env.SF_FAILED = "${stats.failed}"
+        env.SF_SKIPPED = "${stats.skipped}"
+        env.SF_PASS_PCT = stats.percent
+        env.SF_FAILED_DETAILS = stats.failedDetails
+        env.SF_IST_TIME = new Date().format("yyyy-MM-dd HH:mm:ss 'IST'", TimeZone.getTimeZone('Asia/Kolkata'))
+
+        def seconds = ((currentBuild.duration ?: 0) / 1000) as int
+        env.SF_DURATION = String.format('%dm %ds', (seconds / 60) as int, seconds % 60)
+
+        echo "========================================"
+        echo "ClassMonitor Daily Site Visit Results"
+        echo "Total:   ${env.SF_TOTAL}"
+        echo "Passed:  ${env.SF_PASSED}"
+        echo "Failed:  ${env.SF_FAILED}"
+        echo "Skipped: ${env.SF_SKIPPED}"
+        echo "Pass %:  ${env.SF_PASS_PCT}"
+        echo "========================================"
+
+        writeFile file: 'reports/storefront-execution-summary.txt', text: """ClassMonitor Daily Site Visit
+Job: ClassMonitor-Daily-Site-Visit
+Build: ${env.BUILD_NUMBER}
+Status: ${currentBuild.currentResult}
+Commit: ${env.GIT_COMMIT_SHORT}
+Site: ${env.SITE_BASE_URL}
+Total: ${env.SF_TOTAL}
+Passed: ${env.SF_PASSED}
+Failed: ${env.SF_FAILED}
+Skipped: ${env.SF_SKIPPED}
+PassPct: ${env.SF_PASS_PCT}
+Duration: ${env.SF_DURATION}
+WhenIST: ${env.SF_IST_TIME}
+FailedDetails: ${env.SF_FAILED_DETAILS}
+"""
+      }
+
+      archiveArtifacts artifacts: 'playwright-report-storefront/**,test-results-storefront/**,reports/storefront-execution-summary.txt', allowEmptyArchive: true, fingerprint: true
+
+      script {
+        try {
+          junit allowEmptyResults: true, testResults: 'playwright-report-storefront/junit.xml'
+        } catch (err) {
+          echo "JUnit publisher missing or failed: ${err}"
+        }
+
+        try {
+          if (fileExists('playwright-report-storefront/index.html')) {
+            publishHTML(target: [
+              allowMissing: true,
+              alwaysLinkToLastBuild: true,
+              keepAll: true,
+              reportDir: 'playwright-report-storefront',
+              reportFiles: 'index.html',
+              reportName: 'Storefront Playwright HTML Report'
+            ])
+          }
+        } catch (err) {
+          echo "HTML Publisher plugin missing or failed: ${err}"
+        }
+
+        // ZIP full Playwright HTML report for the completion email attachment.
+        try {
+          if (fileExists('playwright-report-storefront/index.html')) {
+            bat 'powershell -NoProfile -Command "Compress-Archive -Path playwright-report-storefront\\* -DestinationPath playwright-report-storefront.zip -Force"'
+            archiveArtifacts artifacts: 'playwright-report-storefront.zip,reports/storefront-execution-summary.txt', allowEmptyArchive: true
+          }
+        } catch (err) {
+          echo "HTML report ZIP skipped: ${err}"
+        }
+      }
+
+      script {
+        // Nodemailer path (same SMTP as CRM). More reliable than Jenkins emailext on this PC.
+        try {
+          def recipient = (params.SF_EMAIL_TO ?: env.SF_EMAIL_TO ?: 'shubham@classmonitor.com').trim()
+          // Antivirus SSL inspection on this PC needs rejectUnauthorized=false.
+          timeout(time: 2, unit: 'MINUTES') {
+            bat """
+              @echo off
+              set SF_EMAIL_TO=${recipient}
+              set EMAIL_TO=${recipient}
+              set SMTP_TLS_REJECT_UNAUTHORIZED=false
+              call npm run storefront:email
+            """
+          }
+          echo "Daily site-visit email sent via Nodemailer to ${recipient}"
+        } catch (err) {
+          echo "NODEMAILER EMAIL FAILED, trying Jenkins emailext: ${err}"
+          try {
+            def recipient = (params.SF_EMAIL_TO ?: env.SF_EMAIL_TO ?: 'shubham@classmonitor.com').trim()
+            emailext(
+              to: recipient,
+              subject: "ClassMonitor daily site visit - Build #${env.BUILD_NUMBER} - ${currentBuild.currentResult} - Passed ${env.SF_PASSED}/${env.SF_TOTAL}",
+              mimeType: 'text/html',
+              body: """
+                <h2>ClassMonitor daily site visit</h2>
+                <p>Status: ${currentBuild.currentResult}</p>
+                <p>Passed: ${env.SF_PASSED}/${env.SF_TOTAL}</p>
+                <p>Build: <a href="${env.BUILD_URL}">${env.BUILD_URL}</a></p>
+                <p>HTML report ZIP attached when available.</p>
+              """,
+              attachmentsPattern: 'playwright-report-storefront.zip,reports/storefront-execution-summary.txt',
+              attachLog: false
+            )
+            echo "Daily site-visit email submitted via Jenkins emailext to ${recipient}"
+          } catch (err2) {
+            echo "EMAIL NOTIFICATION FAILED (build result unchanged): ${err2}"
+          }
+        }
+      }
+    }
+
+    success {
+      echo "Daily site visit SUCCESS — Passed ${env.SF_PASSED}/${env.SF_TOTAL}"
+    }
+    failure {
+      echo "Daily site visit FAILURE — Passed ${env.SF_PASSED}/${env.SF_TOTAL}, Failed ${env.SF_FAILED}. Open Test Result + HTML Report."
+    }
+  }
+}
+
+@NonCPS
+def parsePlaywrightStats(String jsonText) {
+  def json = new groovy.json.JsonSlurperClassic().parseText(jsonText)
+  def expected = (json.stats?.expected ?: 0) as int
+  def unexpected = (json.stats?.unexpected ?: 0) as int
+  def flaky = (json.stats?.flaky ?: 0) as int
+  def skipped = (json.stats?.skipped ?: 0) as int
+  def failedNames = []
+  collectFailedTests(json.suites ?: [], failedNames)
+  return [
+    passed : expected + flaky,
+    failed : unexpected,
+    skipped: skipped,
+    total  : expected + unexpected + flaky + skipped,
+    failedDetails: failedNames ? failedNames.take(30).join('<br/>') : 'None'
+  ]
+}
+
+@NonCPS
+def parseJUnitStats(String junitText) {
+  def total = 0
+  def failed = 0
+  def skipped = 0
+  def testsMatcher = (junitText =~ /tests="(\d+)"/)
+  def failMatcher = (junitText =~ /failures="(\d+)"/)
+  def skipMatcher = (junitText =~ /skipped="(\d+)"/)
+  if (testsMatcher.find()) {
+    total = testsMatcher.group(1) as int
+  }
+  if (failMatcher.find()) {
+    failed = failMatcher.group(1) as int
+  }
+  if (skipMatcher.find()) {
+    skipped = skipMatcher.group(1) as int
+  }
+  return [
+    passed : Math.max(total - failed - skipped, 0),
+    failed : failed,
+    skipped: skipped,
+    total  : total
+  ]
+}
+
+@NonCPS
+def collectFailedTests(suites, failedNames) {
+  suites.each { suite ->
+    (suite.specs ?: []).each { spec ->
+      def ok = spec.ok
+      if (ok == false) {
+        failedNames << (spec.title ?: 'unnamed')
+      }
+    }
+    if (suite.suites) {
+      collectFailedTests(suite.suites, failedNames)
+    }
+  }
+}

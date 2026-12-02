@@ -14,7 +14,7 @@ $ErrorActionPreference = 'Stop'
 $TaskName = 'ClassMonitor CRM Daily Lead Report'
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $NodeCmd = (Get-Command node -ErrorAction Stop).Source
-$Runner = Join-Path $ProjectRoot 'scripts\crm-daily-report\run-daily-report.js'
+$Runner = Join-Path $ProjectRoot 'scripts\crm-daily-report\send-corrected-report.js'
 $EnvFile = Join-Path $ProjectRoot '.env'
 $LogDir = Join-Path $ProjectRoot 'logs\crm-daily-report'
 
@@ -23,7 +23,7 @@ if (-not (Test-Path $Runner)) {
 }
 
 if (-not (Test-Path $EnvFile)) {
-  throw ".env not found at $EnvFile — configure credentials before scheduling."
+  throw ".env not found at $EnvFile - configure credentials before scheduling."
 }
 
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
@@ -45,7 +45,8 @@ $Settings = New-ScheduledTaskSettingsSet `
 
 # Run whether user is logged on or not requires a password prompt interactively.
 # Interactive token is enough for local Node + headless Chromium on this workstation.
-$Principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Highest
+# Highest needs elevation; Limited works for interactive user daily runs.
+$Principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
 
 Register-ScheduledTask `
   -TaskName $TaskName `
@@ -53,7 +54,7 @@ Register-ScheduledTask `
   -Trigger $Trigger `
   -Settings $Settings `
   -Principal $Principal `
-  -Description 'Headless Playwright CRM lead fetch + Nodemailer daily email at 6:00 PM IST. Retries on failure; StartWhenAvailable catches missed runs. Duplicate emails prevented by state marker.' `
+  -Description 'Daily CRM lead report via npm crm:report path (Chrome + detailed HTML email) at 6:00 PM IST. Retries on failure; StartWhenAvailable catches missed runs.' `
   -Force | Out-Null
 
 # Explicitly enable missed-task catch-up via schtasks XML-compatible settings already set
