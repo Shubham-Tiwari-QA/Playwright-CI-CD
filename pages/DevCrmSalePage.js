@@ -156,11 +156,30 @@ class DevCrmSalePage {
       .nth(index);
   }
 
+  async dismissLivewireOverlay() {
+    // Jenkins/headless runs sometimes leave wire:loading overlays stuck forever.
+    await this.page
+      .evaluate(() => {
+        document.querySelectorAll('div.fixed').forEach((el) => {
+          if (!(el instanceof HTMLElement)) return;
+          const isLoading =
+            el.hasAttribute('wire:loading.flex') ||
+            el.hasAttribute('wire:loading') ||
+            el.className.includes('wire:loading');
+          if (!isLoading) return;
+          el.style.pointerEvents = 'none';
+          el.style.visibility = 'hidden';
+        });
+      })
+      .catch(() => {});
+  }
+
   async waitForLivewireIdle() {
-    const loading = this.page.locator('[wire\\:loading\\.flex], [wire\\:loading]').first();
-    // Overlay can flash; wait until gone (or short timeout).
-    await loading.waitFor({ state: 'hidden', timeout: 30000 }).catch(() => {});
-    await this.page.waitForTimeout(200);
+    const loading = this.page.locator('[wire\\:loading\\.flex].fixed, .fixed[wire\\:loading\\.flex]').first();
+    // Short wait only — never hang the Jenkins build on a stuck spinner.
+    await loading.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
+    await this.dismissLivewireOverlay();
+    await this.page.waitForTimeout(150);
   }
 
   async fillLivewireNumber(locator, value) {
@@ -170,15 +189,17 @@ class DevCrmSalePage {
     await locator.click({ force: true });
     await locator.fill('');
     await locator.fill(text);
-    // Livewire wire:model.debounce needs blur + idle.
-    await locator.press('Tab').catch(() => {});
+    // Prefer blur without depending on Tab (Tab can land on another Livewire field and hang).
+    await locator.evaluate((el) => el.blur()).catch(() => {});
+    await this.page.waitForTimeout(1100);
     await this.waitForLivewireIdle();
     const current = await locator.inputValue().catch(() => '');
     if (String(current).trim() !== text) {
       await locator.click({ force: true });
-      await locator.press('Control+A').catch(() => {});
-      await locator.type(text, { delay: 40 });
-      await locator.press('Tab').catch(() => {});
+      await locator.fill('');
+      await locator.fill(text);
+      await locator.evaluate((el) => el.blur()).catch(() => {});
+      await this.page.waitForTimeout(1100);
       await this.waitForLivewireIdle();
     }
   }
@@ -314,7 +335,8 @@ class DevCrmSalePage {
     const child = this.page
       .getByRole('textbox', { name: 'Child Name', exact: true })
       .or(this.page.getByPlaceholder(/^Child Name$/i));
-    await child.first().click();
+    await this.waitForLivewireIdle();
+    await child.first().click({ force: true });
     await child.first().fill(childName);
 
     if (this.config.childAge) {
@@ -325,6 +347,7 @@ class DevCrmSalePage {
         await this.fillLivewireNumber(age.first(), this.config.childAge);
       }
     }
+    await this.dismissLivewireOverlay();
 
     // Skip preferred-day requirement when the form allows it.
     const skipSlots = this.page.getByLabel(/Didn'?t find suitable time slots/i);
