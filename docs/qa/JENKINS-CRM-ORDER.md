@@ -59,6 +59,16 @@ Chrome channel is forced (`PLAYWRIGHT_CHANNEL=chrome`) so missing Playwright Chr
 | Artifacts | `playwright-report-crm-order.zip`, `crm-order-execution-summary.txt` |
 | Inbox | Status + summary + HTML ZIP |
 
+## What the report counts
+
+`npm run test:crm-order` runs `tests/crm-order/`:
+
+| Suite | Cases (approx.) |
+| --- | --- |
+| Env / config smoke | 7 |
+| CRM → Stagelearn serial flow | 10 |
+| **Total on green run** | **~17** |
+
 ## Local equivalent
 
 ```powershell

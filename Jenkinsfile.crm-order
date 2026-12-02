@@ -138,6 +138,7 @@ pipeline {
             set PLAYWRIGHT_JSON_OUTPUT=%PLAYWRIGHT_JSON_OUTPUT%
             set PLAYWRIGHT_JUNIT_OUTPUT=%PLAYWRIGHT_JUNIT_OUTPUT%
             set PLAYWRIGHT_OUTPUT_DIR=%PLAYWRIGHT_OUTPUT_DIR%
+            REM Runs tests/crm-order: env smoke + serial CRM→Stagelearn cases (bigger report).
             call npm run test:crm-order
           '''
         }
