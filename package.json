@@ -26,6 +26,7 @@
     "test:stagelearn:headed": "node ./node_modules/@playwright/test/cli.js test tests/stagelearn --project=chromium --headed",
     "test:crm-order": "node ./node_modules/@playwright/test/cli.js test tests/e2e/crm-sale-to-order.spec.js --project=chromium",
     "test:crm-order:headed": "node ./node_modules/@playwright/test/cli.js test tests/e2e/crm-sale-to-order.spec.js --project=chromium --headed",
+    "crm-order:email": "node scripts/crm-order/send-report-email.js",
     "browsers:install": "node scripts/playwright-safe.js install chromium"
   },
   "keywords": [],
