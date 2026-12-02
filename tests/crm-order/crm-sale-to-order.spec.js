@@ -53,7 +53,14 @@ test.describe('CRM sale → Stagelearn order flow @e2e @devcrm @stagelearn @crm-
   });
 
   test.afterAll(async () => {
-    await page?.context()?.close().catch(() => {});
+    // Never let a stuck Livewire page hang the Jenkins agent.
+    await Promise.race([
+      (async () => {
+        await page?.close().catch(() => {});
+        await page?.context()?.close().catch(() => {});
+      })(),
+      new Promise((resolve) => setTimeout(resolve, 10000)),
+    ]);
   });
 
   test('01 — .env phone is ready for CRM + Stagelearn', async () => {
