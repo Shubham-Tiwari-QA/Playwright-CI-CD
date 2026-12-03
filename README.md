@@ -60,7 +60,13 @@ npm run test:portal      # existing portal specs, excluding @demo and @storefron
 npm run test:storefront  # daily classmonitor.com login + 2 kits + 2 live classes
 npm run test:all         # portal specs and demo specs
 npm run test:subscription-flow:headed   # Buy Offline → Create Batch → Assign Teacher
+npm run test:realign-teacher:headed     # Realign any batch to another free teacher
 ```
+
+## Realign teacher (editable batch)
+
+Change only `REALIGN_BATCH_ID` in `.env`, then run `npm run test:realign-teacher:headed`.  
+Auto: open batch → find another free teacher (skip conflicts) → realign.
 
 ## Subscription flow (Buy → Batch → Teacher)
 
