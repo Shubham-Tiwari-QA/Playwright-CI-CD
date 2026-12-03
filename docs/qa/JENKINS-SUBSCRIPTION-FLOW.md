@@ -43,6 +43,41 @@ Jenkins copies `E:\ClassMonitor-Automation\.env` into the job workspace (same pa
 
 Nodemailer is preferred; if it fails, Jenkins `emailext` is the fallback.
 
+## Auto-run when new code is pushed (required setup)
+
+`Jenkinsfile.subscription-flow` already polls Git every ~5 minutes (`pollSCM`). Jab branch pe naya commit aata hai, job khud start hoti hai.
+
+### Tumhe yeh zaroori hai
+
+| Cheez | Status / kya karna |
+| --- | --- |
+| GitHub pe code push | Branch: `feature/subscription-flow-e2e` (ya job me jo branch set hai) |
+| Jenkins job | `ClassMonitor-Subscription-Flow-CI` exist + Script Path = `Jenkinsfile.subscription-flow` |
+| Job branch match | Configure → Branch Specifier = `*/feature/subscription-flow-e2e` (same as push) |
+| Local secrets | `E:\ClassMonitor-Automation\.env` me Stagelearn + SMTP (Jenkins copy karta hai) |
+| Jenkins running | Windows service `Jenkins` ON (`http://localhost:8080`) |
+| Email | Parameter `SUB_FLOW_EMAIL_TO` (default already set) |
+
+### Job UI me ek baar check
+
+1. Jenkins → `ClassMonitor-Subscription-Flow-CI` → **Configure**
+2. **Build Triggers** → **Poll SCM** checked (Jenkinsfile se bhi aata hai)
+3. Branch = wohi jahan tum push karte ho
+4. Save
+
+### Instant webhook (optional, advanced)
+
+Local Jenkins public nahi hai, isliye GitHub webhook seedha nahi chalta. Instant chahiye to ngrok/Cloudflare tunnel + GitHub webhook `http://<public>/github-webhook/` — warna **poll every 5 min** kaafi hai.
+
+### Har push pe kya automatic hota hai
+
+1. Naya commit detect  
+2. Checkout → `npm ci` → `.env` copy  
+3. Buy Offline → Create Batch → Assign Teacher  
+4. Status email + HTML report ZIP  
+
+Phone/package change: pehle `.env` me `FLOW_PHONE` / `FLOW_PACKAGE` edit karo (ya Build with Parameters).
+
 ## First run
 
 1. Open `ClassMonitor-Subscription-Flow-CI`

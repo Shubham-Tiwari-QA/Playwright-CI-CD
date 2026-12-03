@@ -29,6 +29,12 @@ pipeline {
     )
   }
 
+  // Auto-run when GitHub branch gets new commits (local Jenkins: poll is enough).
+  // For instant push webhooks you need a public Jenkins URL + GitHub webhook.
+  triggers {
+    pollSCM('H/5 * * * *')
+  }
+
   options {
     timestamps()
     disableConcurrentBuilds()

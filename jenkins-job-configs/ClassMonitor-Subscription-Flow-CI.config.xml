@@ -65,6 +65,11 @@
     <scriptPath>Jenkinsfile.subscription-flow</scriptPath>
     <lightweight>false</lightweight>
   </definition>
-  <triggers/>
+  <triggers>
+    <hudson.triggers.SCMTrigger>
+      <spec>H/5 * * * *</spec>
+      <ignorePostCommitHooks>false</ignorePostCommitHooks>
+    </hudson.triggers.SCMTrigger>
+  </triggers>
   <disabled>false</disabled>
 </flow-definition>
