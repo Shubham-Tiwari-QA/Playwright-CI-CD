@@ -30,6 +30,7 @@
     "test:assign-teacher:headed": "node ./node_modules/@playwright/test/cli.js test tests/stagelearn/assign-teacher.spec.js --project=chromium --headed",
     "test:subscription-flow": "node ./node_modules/@playwright/test/cli.js test tests/stagelearn/subscription-flow.spec.js --project=chromium",
     "test:subscription-flow:headed": "node ./node_modules/@playwright/test/cli.js test tests/stagelearn/subscription-flow.spec.js --project=chromium --headed",
+    "subscription-flow:email": "node scripts/subscription-flow/send-report-email.js",
     "test:crm-order": "node ./node_modules/@playwright/test/cli.js test tests/crm-order --project=chromium",
     "test:crm-order:headed": "node ./node_modules/@playwright/test/cli.js test tests/crm-order --project=chromium --headed",
     "crm-order:sheet": "node scripts/crm-order/build-verification-sheet.js",

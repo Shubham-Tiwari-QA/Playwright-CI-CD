@@ -100,6 +100,15 @@ If a free teacher exists on another day/time, the flow **uses that slot** for Cr
 - If the subscription already has a batch, Create Batch is skipped and assign runs on the pending row.
 - `.env` is gitignored — never commit real passwords.
 
+## Jenkins (status email)
+
+New job: **ClassMonitor-Subscription-Flow-CI**
+
+- Script path: `Jenkinsfile.subscription-flow`
+- Setup steps: `docs/qa/JENKINS-SUBSCRIPTION-FLOW.md`
+- After every build: email with **SUCCESS/FAILURE**, phone, package, pass counts, HTML report ZIP
+- Recipient parameter: `SUB_FLOW_EMAIL_TO` (default `shubham@classmonitor.com`)
+
 ## File map
 
 ```text
@@ -108,7 +117,8 @@ pages/BuyOfflinePage.js                # Buy Offline W/O OTP UI
 pages/CreateBatchPage.js               # Subscriptions → Create Batch
 pages/AssignTeacherPage.js             # Available Teachers + teacherUpdate
 tests/stagelearn/subscription-flow.spec.js
-tests/stagelearn/buy-offline.spec.js
-tests/stagelearn/assign-teacher.spec.js
+Jenkinsfile.subscription-flow          # Jenkins CI + status email
+scripts/subscription-flow/send-report-email.js
+docs/qa/JENKINS-SUBSCRIPTION-FLOW.md
 .env.example                           # copy → .env and edit
 ```
