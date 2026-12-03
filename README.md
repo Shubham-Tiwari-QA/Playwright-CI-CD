@@ -66,7 +66,8 @@ npm run test:subscription-flow:headed   # Buy Offline → Create Batch → Assig
 
 Full Stagelearn offline path: create a subscription for any phone + package, create the live-class batch, then assign a free teacher. Edit knobs in `.env` (`FLOW_PHONE`, `FLOW_PACKAGE`, parent/student/payment fields, batch date, teacher preferences).
 
-Readable guide: **[docs/SUBSCRIPTION_FLOW.md](docs/SUBSCRIPTION_FLOW.md)**
+Readable guide: **[docs/SUBSCRIPTION_FLOW.md](docs/SUBSCRIPTION_FLOW.md)**  
+Jenkins job + status email: **[docs/qa/JENKINS-SUBSCRIPTION-FLOW.md](docs/qa/JENKINS-SUBSCRIPTION-FLOW.md)** (`Jenkinsfile.subscription-flow`)
 
 `npm run test:ci` is headless because the npm script name is `test:ci`. Jenkins also sets `CI=true`.
 
