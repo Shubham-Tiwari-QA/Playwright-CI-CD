@@ -29,10 +29,13 @@ pipeline {
     )
   }
 
-  // Auto-run when GitHub branch gets new commits (local Jenkins: poll is enough).
-  // For instant push webhooks you need a public Jenkins URL + GitHub webhook.
+  // Auto-run:
+  // - pollSCM: when GitHub has new commits (needs working Git SSL on Jenkins controller)
+  // - cron backup: every 30 min so builds still happen if poll SSL fails on this PC
+  // Instant GitHub webhook needs a public Jenkins URL (not available on localhost).
   triggers {
     pollSCM('H/5 * * * *')
+    cron('H/30 * * * *')
   }
 
   options {
