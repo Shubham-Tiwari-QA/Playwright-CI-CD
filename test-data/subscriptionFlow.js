@@ -52,6 +52,7 @@ function loadSubscriptionFlowConfig() {
     location: env('BUY_OFFLINE_LOCATION', 'Indore'),
     referredBy: env('BUY_OFFLINE_REFERRED_BY', 'School'),
     studentName: env('BUY_OFFLINE_STUDENT_NAME', 'Child automation'),
+    studentDob: env('BUY_OFFLINE_STUDENT_DOB', '01-01-2018'),
     studentClass: env('BUY_OFFLINE_STUDENT_CLASS', 'Class 1'),
     programHeading: env('BUY_OFFLINE_PROGRAM', packageText),
     packageFilter: env('BUY_OFFLINE_PACKAGE_FILTER', 'Live Classes'),
@@ -79,7 +80,12 @@ function loadSubscriptionFlowConfig() {
     preferTimeLabel: env('ASSIGN_TEACHER_TIME_LABEL', '3:30 PM'),
     fallbackTeacherId: env('ASSIGN_TEACHER_FALLBACK_ID', '157'),
     fallbackTeacherName: env('ASSIGN_TEACHER_FALLBACK_NAME', 'Avible Teacher'),
+    // Legacy: FLOW_SKIP_BUY=1 means do not buy. Prefer FLOW_DO_BUY.
     skipBuy: env('FLOW_SKIP_BUY', '0') === '1',
+    // Step ticks (button UI). Default all on for full flow.
+    doBuy: env('FLOW_DO_BUY', env('FLOW_SKIP_BUY', '0') === '1' ? '0' : '1') === '1',
+    doBatch: env('FLOW_DO_BATCH', '1') === '1',
+    doAssign: env('FLOW_DO_ASSIGN', '1') === '1',
   };
 }
 
