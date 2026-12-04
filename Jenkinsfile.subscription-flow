@@ -29,10 +29,13 @@ pipeline {
     )
   }
 
-  // Auto-run when GitHub branch gets new commits (local Jenkins: poll is enough).
-  // For instant push webhooks you need a public Jenkins URL + GitHub webhook.
+  // Auto-run:
+  // - pollSCM: when GitHub has new commits (needs working Git SSL on Jenkins controller)
+  // - cron backup: every 30 min so builds still happen if poll SSL fails on this PC
+  // Instant GitHub webhook needs a public Jenkins URL (not available on localhost).
   triggers {
     pollSCM('H/5 * * * *')
+    cron('H/30 * * * *')
   }
 
   options {
@@ -275,56 +278,62 @@ Flow: Buy Offline → Create Batch → Assign Teacher
       }
 
       script {
-        try {
-          def recipient = (params.SUB_FLOW_EMAIL_TO ?: env.SUB_FLOW_EMAIL_TO ?: 'shubham@classmonitor.com').trim()
-          timeout(time: 2, unit: 'MINUTES') {
-            bat """
-              @echo off
-              set SUB_FLOW_EMAIL_TO=${recipient}
-              set EMAIL_TO=${recipient}
-              set SUB_FLOW_STATUS=${currentBuild.currentResult}
-              set SMTP_TLS_REJECT_UNAUTHORIZED=false
-              call npm run subscription-flow:email
-            """
-          }
-          echo "Subscription-flow email sent via Nodemailer to ${recipient}"
-        } catch (err) {
-          echo "NODEMAILER EMAIL FAILED, trying Jenkins emailext: ${err}"
+        // No email on ABORTED / NOT_BUILT (manual stop should stay silent).
+        def result = (currentBuild.currentResult ?: '').toUpperCase()
+        if (result == 'ABORTED' || result == 'NOT_BUILT') {
+          echo "Skipping status email because build result is ${result}"
+        } else {
           try {
             def recipient = (params.SUB_FLOW_EMAIL_TO ?: env.SUB_FLOW_EMAIL_TO ?: 'shubham@classmonitor.com').trim()
-            def htmlReportUrl = "${env.BUILD_URL}Subscription_20Flow_20Playwright_20HTML_20Report/"
-            emailext(
-              to: recipient,
-              subject: "Subscription Flow CI - Build #${env.BUILD_NUMBER} - ${currentBuild.currentResult} - Passed ${env.SUB_FLOW_PASSED}/${env.SUB_FLOW_TOTAL}",
-              mimeType: 'text/html',
-              body: """
-                <html><body style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;">
-                <h2>Buy Offline → Create Batch → Assign Teacher</h2>
-                <table cellpadding="6" cellspacing="0" border="1" style="border-collapse:collapse;">
-                  <tr><td><b>Build</b></td><td>#${env.BUILD_NUMBER}</td></tr>
-                  <tr><td><b>Status</b></td><td>${currentBuild.currentResult}</td></tr>
-                  <tr><td><b>When (IST)</b></td><td>${env.SUB_FLOW_IST_TIME}</td></tr>
-                  <tr><td><b>Phone</b></td><td>${env.SUB_FLOW_PHONE}</td></tr>
-                  <tr><td><b>Package</b></td><td>${env.SUB_FLOW_PACKAGE}</td></tr>
-                  <tr><td><b>Total</b></td><td>${env.SUB_FLOW_TOTAL}</td></tr>
-                  <tr><td><b>Passed</b></td><td>${env.SUB_FLOW_PASSED}</td></tr>
-                  <tr><td><b>Failed</b></td><td>${env.SUB_FLOW_FAILED}</td></tr>
-                  <tr><td><b>Pass %</b></td><td>${env.SUB_FLOW_PASS_PCT}%</td></tr>
-                  <tr><td><b>Duration</b></td><td>${env.SUB_FLOW_DURATION}</td></tr>
-                  <tr><td><b>Branch</b></td><td>${env.GIT_BRANCH_NAME}</td></tr>
-                  <tr><td><b>Commit</b></td><td>${env.GIT_COMMIT_SHORT}</td></tr>
-                  <tr><td><b>Build URL</b></td><td><a href="${env.BUILD_URL}">${env.BUILD_URL}</a></td></tr>
-                  <tr><td><b>HTML Report</b></td><td><a href="${htmlReportUrl}">${htmlReportUrl}</a></td></tr>
-                </table>
-                <p>HTML report ZIP attached when available.</p>
-                </body></html>
-              """,
-              attachmentsPattern: 'playwright-report-subscription-flow.zip,reports/subscription-flow-execution-summary.txt',
-              attachLog: false
-            )
-            echo "Subscription-flow email submitted via Jenkins emailext to ${recipient}"
-          } catch (err2) {
-            echo "EMAIL NOTIFICATION FAILED (build result unchanged): ${err2}"
+            timeout(time: 2, unit: 'MINUTES') {
+              bat """
+                @echo off
+                set SUB_FLOW_EMAIL_TO=${recipient}
+                set EMAIL_TO=${recipient}
+                set SUB_FLOW_STATUS=${currentBuild.currentResult}
+                set SMTP_TLS_REJECT_UNAUTHORIZED=false
+                call npm run subscription-flow:email
+              """
+            }
+            echo "Subscription-flow email sent via Nodemailer to ${recipient}"
+          } catch (err) {
+            echo "NODEMAILER EMAIL FAILED, trying Jenkins emailext: ${err}"
+            try {
+              def recipient = (params.SUB_FLOW_EMAIL_TO ?: env.SUB_FLOW_EMAIL_TO ?: 'shubham@classmonitor.com').trim()
+              def htmlReportUrl = "${env.BUILD_URL}Subscription_20Flow_20Playwright_20HTML_20Report/"
+              emailext(
+                to: recipient,
+                subject: "Subscription Flow CI - Build #${env.BUILD_NUMBER} - ${currentBuild.currentResult} - Passed ${env.SUB_FLOW_PASSED}/${env.SUB_FLOW_TOTAL}",
+                mimeType: 'text/html',
+                body: """
+                  <html><body style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;">
+                  <h2>Buy Offline → Create Batch → Assign Teacher</h2>
+                  <table cellpadding="6" cellspacing="0" border="1" style="border-collapse:collapse;">
+                    <tr><td><b>Build</b></td><td>#${env.BUILD_NUMBER}</td></tr>
+                    <tr><td><b>Status</b></td><td>${currentBuild.currentResult}</td></tr>
+                    <tr><td><b>When (IST)</b></td><td>${env.SUB_FLOW_IST_TIME}</td></tr>
+                    <tr><td><b>Phone</b></td><td>${env.SUB_FLOW_PHONE}</td></tr>
+                    <tr><td><b>Package</b></td><td>${env.SUB_FLOW_PACKAGE}</td></tr>
+                    <tr><td><b>Total</b></td><td>${env.SUB_FLOW_TOTAL}</td></tr>
+                    <tr><td><b>Passed</b></td><td>${env.SUB_FLOW_PASSED}</td></tr>
+                    <tr><td><b>Failed</b></td><td>${env.SUB_FLOW_FAILED}</td></tr>
+                    <tr><td><b>Pass %</b></td><td>${env.SUB_FLOW_PASS_PCT}%</td></tr>
+                    <tr><td><b>Duration</b></td><td>${env.SUB_FLOW_DURATION}</td></tr>
+                    <tr><td><b>Branch</b></td><td>${env.GIT_BRANCH_NAME}</td></tr>
+                    <tr><td><b>Commit</b></td><td>${env.GIT_COMMIT_SHORT}</td></tr>
+                    <tr><td><b>Build URL</b></td><td><a href="${env.BUILD_URL}">${env.BUILD_URL}</a></td></tr>
+                    <tr><td><b>HTML Report</b></td><td><a href="${htmlReportUrl}">${htmlReportUrl}</a></td></tr>
+                  </table>
+                  <p>HTML report ZIP attached when available.</p>
+                  </body></html>
+                """,
+                attachmentsPattern: 'playwright-report-subscription-flow.zip,reports/subscription-flow-execution-summary.txt',
+                attachLog: false
+              )
+              echo "Subscription-flow email submitted via Jenkins emailext to ${recipient}"
+            } catch (err2) {
+              echo "EMAIL NOTIFICATION FAILED (build result unchanged): ${err2}"
+            }
           }
         }
       }
@@ -335,6 +344,9 @@ Flow: Buy Offline → Create Batch → Assign Teacher
     }
     failure {
       echo "ClassMonitor-Subscription-Flow-CI FAILURE — Passed ${env.SUB_FLOW_PASSED}/${env.SUB_FLOW_TOTAL}, Failed ${env.SUB_FLOW_FAILED}. Check email + HTML Report."
+    }
+    aborted {
+      echo "ClassMonitor-Subscription-Flow-CI ABORTED — no status email sent."
     }
   }
 }

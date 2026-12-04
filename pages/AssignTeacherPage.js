@@ -264,16 +264,16 @@ class AssignTeacherPage {
     };
   }
 
-  async assignTeacherToBatch(batchId, teacherId) {
+  async assignTeacherToBatch(batchId, teacherId, teacherIdOld = '0') {
     const result = await this.page.evaluate(
-      async ({ batchId, teacherId }) => {
+      async ({ batchId, teacherId, teacherIdOld }) => {
         const token =
           document.querySelector('meta[name="csrf-token"]')?.content ||
           document.querySelector('input[name="_token"]')?.value ||
           '';
         const body = new URLSearchParams({
           batchID: String(batchId),
-          teacherIDOld: '0',
+          teacherIDOld: String(teacherIdOld || '0'),
           teacherID: String(teacherId),
           _token: token,
         });
@@ -294,7 +294,7 @@ class AssignTeacherPage {
         } catch (_) {}
         return { status: res.status, text, json };
       },
-      { batchId, teacherId }
+      { batchId, teacherId, teacherIdOld }
     );
 
     if (!(result.json?.Status == 200 || /success/i.test(result.text))) {

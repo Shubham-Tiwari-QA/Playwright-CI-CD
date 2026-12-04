@@ -34,7 +34,7 @@ Jenkins copies `E:\ClassMonitor-Automation\.env` into the job workspace (same pa
 
 ## What the email contains
 
-- **Status** (SUCCESS / FAILURE)
+- **Status** (SUCCESS / FAILURE only — **ABORTED / NOT_BUILT pe mail nahi jati**)
 - Phone + Package
 - Total / Passed / Failed
 - Build time (IST)
@@ -65,9 +65,16 @@ Nodemailer is preferred; if it fails, Jenkins `emailext` is the fallback.
 3. Branch = wohi jahan tum push karte ho
 4. Save
 
-### Instant webhook (optional, advanced)
+### Important on this PC (why push sometimes does not auto-start)
 
-Local Jenkins public nahi hai, isliye GitHub webhook seedha nahi chalta. Instant chahiye to ngrok/Cloudflare tunnel + GitHub webhook `http://<public>/github-webhook/` — warna **poll every 5 min** kaafi hai.
+Jenkins controller Git **Poll SCM** often fails with Java SSL (`PKIX path building failed`) when talking to GitHub. Build checkout still works (pipeline uses system Git + `schannel`).
+
+So after a push, if the job does not start by itself within ~5–10 min:
+
+1. Open `ClassMonitor-Subscription-Flow-CI` → **Build with Parameters** → **Build**
+2. Or wait for the **cron backup** (`H/30`) — every ~30 min Jenkins still runs the job
+
+Instant GitHub webhook needs a public Jenkins URL (localhost pe possible nahi).
 
 ### Har push pe kya automatic hota hai
 
