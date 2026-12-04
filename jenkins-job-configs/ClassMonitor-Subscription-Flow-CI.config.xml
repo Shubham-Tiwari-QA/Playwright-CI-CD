@@ -42,6 +42,11 @@
           <defaultValue></defaultValue>
           <trim>true</trim>
         </hudson.model.StringParameterDefinition>
+        <hudson.model.BooleanParameterDefinition>
+          <name>SUB_FLOW_SEND_EMAIL</name>
+          <description>Send status email. Keep OFF for auto poll/cron. ON only for manual runs that should mail.</description>
+          <defaultValue>false</defaultValue>
+        </hudson.model.BooleanParameterDefinition>
       </parameterDefinitions>
     </hudson.model.ParametersDefinitionProperty>
   </properties>

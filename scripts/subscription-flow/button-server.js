@@ -396,6 +396,8 @@ async function triggerJenkins(logs, flowEnv = {}) {
 
   const params = new URLSearchParams({
     SUB_FLOW_EMAIL_TO: emailTo,
+    // Local button already emails. Keep Jenkins CI silent on trigger (no SUCCESS spam).
+    SUB_FLOW_SEND_EMAIL: 'false',
   });
   if ((flowEnv.FLOW_PHONE || '').trim()) {
     params.set('FLOW_PHONE', flowEnv.FLOW_PHONE.trim());
@@ -497,6 +499,7 @@ async function runSubscriptionFlow(form = {}, onLog = () => {}) {
   const mail = await runCommand('npm', ['run', 'subscription-flow:email'], {
     ...flowEnv,
     SUB_FLOW_STATUS: counts.failed ? 'FAILURE' : 'SUCCESS',
+    SUB_FLOW_EMAIL_VIA: 'Local Button',
   });
   const emailSent = mail.code === 0;
   log(emailSent ? 'Email: sent' : 'Email: failed');

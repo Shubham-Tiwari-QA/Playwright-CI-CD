@@ -106,7 +106,8 @@ async function main() {
   const user = requireEnv('SMTP_USER');
   const pass = requireEnv('SMTP_PASS');
 
-  const subject = `Subscription Flow CI - ${status} - Passed ${counts.passed}/${counts.total} - ${istStamp()} IST`;
+  const via = (process.env.SUB_FLOW_EMAIL_VIA || 'Local Button').trim();
+  const subject = `Subscription Flow (${via}) - ${status} - Passed ${counts.passed}/${counts.total} - ${istStamp()} IST`;
   const statusColor = /success/i.test(status) ? '#0a7a32' : /fail/i.test(status) ? '#b00020' : '#555';
 
   const html = `
