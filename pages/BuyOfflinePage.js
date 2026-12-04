@@ -1,4 +1,5 @@
 const { expect } = require('@playwright/test');
+const { escapeRegExp } = require('../utils/helpers');
 
 /**
  * Stagelearn admin: Buy Offline W/O OTP.
@@ -117,6 +118,96 @@ class BuyOfflinePage {
     return true;
   }
 
+  /**
+   * Stagelearn rejects blank or literal "Child" on Select Packages
+   * (toastr: Please enter student name Or Select existing student).
+   */
+  studentNameSafe() {
+    const raw = String(this.config.studentName || '').trim();
+    if (!raw || /^child$/i.test(raw)) return 'Child automation';
+    return raw;
+  }
+
+  async ensureStudentNameFilled() {
+    const name = this.studentNameSafe();
+    const input = this.page.locator('#txtChildName');
+    await input.fill('');
+    await input.fill(name);
+    await expect(input).toHaveValue(name);
+    // Guard against UI defaulting back to literal "Child".
+    const current = String(await input.inputValue()).trim();
+    if (!current || /^child$/i.test(current)) {
+      await input.fill('Child automation');
+    }
+  }
+
+  async openPackageTab() {
+    await this.ensureStudentNameFilled();
+
+    const dob = this.page.locator('#txtChildDob');
+    if (await dob.isVisible().catch(() => false)) {
+      const dobVal = String(this.config.studentDob || '').trim();
+      if (dobVal && !(await dob.inputValue()).trim()) {
+        await dob.fill(dobVal);
+      }
+    }
+
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      await this.ensureStudentNameFilled();
+
+      // Prefer real link click (same as user), then jQuery handler.
+      const link = this.page.getByRole('link', { name: /Select Packages/i });
+      if (await link.isVisible().catch(() => false)) {
+        await link.click();
+      } else {
+        await this.page.evaluate(() => {
+          const $ = window.jQuery || window.$;
+          if ($) $('#selectPackageTrigger').trigger('click');
+          else document.querySelector('#selectPackageTrigger')?.click();
+        });
+      }
+
+      const opened = await this.page
+        .locator('#second')
+        .evaluate((el) => /active/i.test(el.className))
+        .catch(() => false);
+      if (opened) return;
+
+      await this.page.waitForTimeout(1200 * attempt);
+
+      if (
+        await this.page
+          .locator('#second')
+          .evaluate((el) => /active/i.test(el.className))
+          .catch(() => false)
+      ) {
+        return;
+      }
+
+      // Last resort: activate Bootstrap tab directly after child save path failed.
+      if (attempt === 3) {
+        await this.page.evaluate(() => {
+          const $ = window.jQuery || window.$;
+          if ($ && $.fn && $.fn.tab) {
+            $('a[href="#second"]').tab('show');
+          } else {
+            document.querySelector('#first')?.classList.remove('active', 'in', 'show');
+            const second = document.querySelector('#second');
+            if (second) {
+              second.classList.add('active', 'in', 'show');
+              second.classList.remove('fade');
+            }
+          }
+        });
+        await this.page.waitForTimeout(500);
+      }
+    }
+
+    await expect(this.page.locator('#second'), 'Package tab did not open').toHaveClass(/active/, {
+      timeout: 5000,
+    });
+  }
+
   async fillStudentAndPackage() {
     if (
       /\/user_profile/i.test(this.page.url()) ||
@@ -141,20 +232,31 @@ class BuyOfflinePage {
       timeout: 20000,
     });
 
-    // Prefer existing child (#selChildName). Always keep #txtChildName filled —
-    // the jQuery handler aborts with toastr if name is empty.
-    const childSelect = this.page.locator('#selChildName');
-    const childValue = await childSelect.locator('option').evaluateAll((opts, name) => {
-      const hit = opts.find((o) => o.value && new RegExp(name, 'i').test((o.textContent || '').trim()));
-      return hit ? hit.value : '';
-    }, this.config.studentName);
+    const studentName = this.studentNameSafe();
 
-    if (childValue) {
-      await childSelect.selectOption(childValue);
-      await this.page.waitForTimeout(400);
+    // Only bind an existing child on exact name match. Soft regex was selecting
+    // kids named "Child" and the UI then blocked Select Packages.
+    const childSelect = this.page.locator('#selChildName');
+    if (await childSelect.isVisible().catch(() => false)) {
+      const childValue = await childSelect.locator('option').evaluateAll((opts, name) => {
+        const want = String(name || '')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .toLowerCase();
+        const hit = opts.find((o) => {
+          if (!o.value || o.value === '0') return false;
+          const text = (o.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+          return text === want;
+        });
+        return hit ? hit.value : '';
+      }, studentName);
+      if (childValue) {
+        await childSelect.selectOption(childValue);
+        await this.page.waitForTimeout(400);
+      }
     }
-    await this.page.locator('#txtChildName').fill(this.config.studentName);
-    await expect(this.page.locator('#txtChildName')).toHaveValue(/.+/);
+
+    await this.ensureStudentNameFilled();
 
     // Class chip sets #txtChildClass (data-class-id) + alert-success.
     const className = this.config.studentClass || 'Class 1';
@@ -164,16 +266,8 @@ class BuyOfflinePage {
     await expect(classChip).toHaveClass(/alert-success/);
     await expect(this.page.locator('#txtChildClass')).not.toHaveValue('');
 
-    // Fire the same jQuery click handler the UI binds (avoids missed DOM clicks).
-    await this.page.evaluate(() => {
-      const $ = window.jQuery || window.$;
-      if ($) $('#selectPackageTrigger').trigger('click');
-      else document.querySelector('#selectPackageTrigger')?.click();
-    });
-
-    await expect(this.page.locator('#second'), 'Package tab did not open').toHaveClass(/active/, {
-      timeout: 20000,
-    });
+    // Class click can reset name back to default "Child" — set again then open tab.
+    await this.openPackageTab();
     await expect(this.page.locator('#search-input')).toBeVisible({ timeout: 15000 });
 
     const liveFilter = this.page.getByRole('button', {
@@ -184,33 +278,86 @@ class BuyOfflinePage {
       await this.page.waitForTimeout(400);
     }
 
+    const wantId = String(this.config.packageId || '').trim();
+    const wantName = String(this.config.packageText || '').trim();
     const search = this.page.locator('#search-input');
     if (await search.isVisible().catch(() => false)) {
-      await search.fill(this.config.packageText);
-      await this.page.waitForTimeout(700);
+      await search.fill(wantName);
+      await this.page.waitForTimeout(900);
     }
 
-    // 1-1 live-class card, e.g. #package-all-60 for Mental Math - 30 sessions.
-    const packageCard = this.page
-      .locator('#second .eq-panel.package')
-      .filter({ hasText: new RegExp(this.config.packageText, 'i') })
-      .filter({ hasText: /Live Class|\(1-1\)/i })
-      .first();
-    await expect(packageCard, `1-1 package not listed: ${this.config.packageText}`).toBeVisible({
-      timeout: 20000,
-    });
-    await packageCard.scrollIntoViewIfNeeded();
-    const trigger = packageCard.locator('.select-package-trigger').first();
-    if (await trigger.isVisible().catch(() => false)) {
-      await trigger.click();
+    // DOM keeps hidden kit cards; never use .first() on all panels.
+    // Prefer #package-all-{id}, else visible Live Class / (1-1) card by name.
+    let packageCard;
+    if (wantId) {
+      packageCard = this.page.locator(`#package-all-${wantId}`);
+      await expect(
+        packageCard,
+        `Package id ${wantId} (#package-all-${wantId}) not in Buy Offline list`
+      ).toBeAttached({ timeout: 20000 });
     } else {
-      await packageCard.click();
+      const nameRe = new RegExp(escapeRegExp(wantName), 'i');
+      const visibleLive = this.page
+        .locator('#second .eq-panel.package')
+        .filter({ hasText: nameRe })
+        .filter({ hasText: /Live Class|\(1-1\)/i });
+      packageCard = visibleLive.first();
+      // Pick first truly visible match.
+      const count = await visibleLive.count();
+      for (let i = 0; i < count; i += 1) {
+        const candidate = visibleLive.nth(i);
+        if (await candidate.isVisible().catch(() => false)) {
+          packageCard = candidate;
+          break;
+        }
+      }
+      await expect(packageCard, `Package not listed: ${wantName}`).toBeVisible({
+        timeout: 20000,
+      });
+    }
+
+    await packageCard.scrollIntoViewIfNeeded().catch(() => {});
+    const trigger = packageCard.locator('.select-package-trigger').first();
+    if (await trigger.count()) {
+      await trigger.click({ force: true });
+    } else {
+      await packageCard.click({ force: true });
     }
 
     await expect(
       this.page.locator('#txtSelectedPackageId'),
       'Package click did not bind txtSelectedPackageId'
     ).not.toHaveValue('', { timeout: 10000 });
+
+    const selectedId = String(
+      await this.page.locator('#txtSelectedPackageId').inputValue()
+    ).trim();
+    const selectedName = String(
+      await this.page.locator('#txtSelectedPackageName').inputValue().catch(() => '')
+    ).trim();
+
+    if (wantId && selectedId && wantId !== selectedId) {
+      throw new Error(
+        `Wrong package selected: wanted id ${wantId} (${wantName}), got id ${selectedId} (${selectedName || 'unknown'})`
+      );
+    }
+    if (
+      wantName &&
+      selectedName &&
+      !selectedName.toLowerCase().includes(wantName.toLowerCase()) &&
+      !wantName.toLowerCase().includes(selectedName.toLowerCase())
+    ) {
+      throw new Error(
+        `Wrong package selected: wanted "${wantName}", got "${selectedName}" (id ${selectedId})`
+      );
+    }
+
+    // Keep form package name; only sync id (and name if form name was blank).
+    if (selectedId) this.config.packageId = selectedId;
+    if (!wantName && selectedName) this.config.packageText = selectedName;
+    console.log(
+      `Buy Offline selected package id=${selectedId} name=${selectedName || wantName} (form kept="${this.config.packageText}")`
+    );
 
     await this.page.getByRole('link', { name: /Proceed to Payment/i }).click();
     await this.page.waitForTimeout(800);

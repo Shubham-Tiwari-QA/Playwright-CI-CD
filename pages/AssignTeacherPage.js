@@ -1,4 +1,5 @@
 const { expect } = require('@playwright/test');
+const { escapeRegExp } = require('../utils/helpers');
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -28,9 +29,9 @@ class AssignTeacherPage {
   batchRow() {
     const byPackage = this.page
       .locator('table tbody tr')
-      .filter({ hasText: new RegExp(this.config.packageText, 'i') });
+      .filter({ hasText: new RegExp(escapeRegExp(this.config.packageText), 'i') });
     const byStudent = byPackage.filter({
-      hasText: new RegExp(this.config.studentName, 'i'),
+      hasText: new RegExp(escapeRegExp(this.config.studentName), 'i'),
     });
     const needsAssign = byStudent
       .filter({ has: this.page.getByRole('link', { name: 'Assign Teacher' }) })
@@ -77,10 +78,18 @@ class AssignTeacherPage {
     if (this.config.packageId) return String(this.config.packageId);
     await this.page.goto(this.config.availableTeachersUrl, { waitUntil: 'domcontentloaded' });
     await this.page.waitForLoadState('networkidle', { timeout: 45000 }).catch(() => {});
-    const id = await this.page.locator('#selPackageList option').evaluateAll((os, name) => {
-      const hit = os.find((o) => new RegExp(name, 'i').test((o.textContent || '').trim()));
-      return hit?.value || '';
-    }, this.config.packageText);
+    const name = String(this.config.packageText || '').trim();
+    const id = await this.page.locator('#selPackageList option').evaluateAll((os, pkg) => {
+      const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+      const want = norm(pkg);
+      const exact = os.find((o) => norm(o.textContent) === want);
+      if (exact?.value) return exact.value;
+      // Escape regex metacharacters so "(group demo)" matches literally.
+      const escaped = pkg.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp(escaped, 'i');
+      const soft = os.find((o) => re.test(norm(o.textContent)));
+      return soft?.value || '';
+    }, name);
     if (!id) {
       throw new Error(`Could not resolve package id for "${this.config.packageText}"`);
     }

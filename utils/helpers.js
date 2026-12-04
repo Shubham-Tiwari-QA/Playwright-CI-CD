@@ -66,9 +66,15 @@ async function validationMessage(locator) {
   return locator.evaluate((element) => element.validationMessage);
 }
 
+/** Escape user/package text before building a RegExp (parentheses etc.). */
+function escapeRegExp(value) {
+  return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 module.exports = {
   loadEnvFile,
   uniqueIndianMobile,
   futurePreferredDate,
   validationMessage,
+  escapeRegExp,
 };
