@@ -89,6 +89,10 @@ async function main() {
   const summaryText = readSummary(summaryPath) || '';
   const status =
     (process.env.SUB_FLOW_STATUS || pickFromSummary(summaryText, 'Status') || 'UNKNOWN').trim();
+  if (/^(ABORTED|NOT_BUILT)$/i.test(status)) {
+    console.log(`Skipping email because status is ${status}`);
+    return;
+  }
   const phone = pickFromSummary(summaryText, 'Phone') || process.env.FLOW_PHONE || '';
   const pkg = pickFromSummary(summaryText, 'Package') || process.env.FLOW_PACKAGE || '';
 
