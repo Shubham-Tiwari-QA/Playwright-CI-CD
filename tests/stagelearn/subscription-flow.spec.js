@@ -12,12 +12,15 @@ const config = loadSubscriptionFlowConfig();
 test.use({
   channel: config.browserChannel || 'chrome',
   video: 'off',
+  ignoreHTTPSErrors: true,
+  ...(config.httpCredentials ? { httpCredentials: config.httpCredentials } : {}),
 });
 
 /**
- * Tick-driven steps from form/.env:
- *   FLOW_DO_BUY / FLOW_DO_BATCH / FLOW_DO_ASSIGN = 1|0
- * Jo tick hai wahi chalta hai.
+ * Tick-driven steps + smart phone check:
+ *   - Number daalo → subscription check
+ *   - Batch nahi hai → Create Batch
+ *   - Teacher assign (prod pe hamesha Test teacher)
  */
 test.describe('Subscription flow: buy → batch → teacher @stagelearn @subscription-flow', () => {
   test.describe.configure({ timeout: 600000 });
@@ -25,14 +28,11 @@ test.describe('Subscription flow: buy → batch → teacher @stagelearn @subscri
   test(`Phone ${config.phone10} / ${config.packageText}`, async ({ page }) => {
     assertRequired(config);
 
-    const doBuy = config.doBuy && !config.skipBuy;
-    const doBatch = !!config.doBatch;
-    const doAssign = !!config.doAssign;
-
-    expect(
-      doBuy || doBatch || doAssign,
-      'Koi step tick nahi — Subscription / Batch / Assign Teacher mein se kam se kam ek tick karo'
-    ).toBeTruthy();
+    let doBuy = config.doBuy && !config.skipBuy;
+    let doBatch = !!config.doBatch;
+    let doAssign = !!config.doAssign;
+    // Always check first so existing numbers never hit payment by mistake.
+    const autoCheck = config.autoCheckBatchAssign !== false;
 
     const buy = new BuyOfflinePage(page, config);
     const batch = new CreateBatchPage(page, config);
@@ -43,12 +43,56 @@ test.describe('Subscription flow: buy → batch → teacher @stagelearn @subscri
     const wantedPackageId = config.packageId;
 
     console.log(
-      `Steps: buy=${doBuy} batch=${doBatch} assign=${doAssign} | phone=${wantedPhone} package="${wantedPackage}" id=${wantedPackageId || '-'}`
+      `Steps: buy=${doBuy} batch=${doBatch} assign=${doAssign} autoCheck=${autoCheck} pasted=${!!config.pastedPhone} | target=${config.target || 'stage'} forceTestTeacher=${!!config.forceTestTeacher} | phone=${wantedPhone} package="${wantedPackage}" id=${wantedPackageId || '-'}`
     );
+    console.log(`Admin: ${config.adminBase || config.loginUrl}`);
 
     await test.step('Login', async () => {
       await buy.login();
     });
+
+    let lookup = null;
+    if (autoCheck) {
+      await test.step(`Check subscription for ${wantedPhone}`, async () => {
+        lookup = await batch.lookupSubscription({ timeoutMs: 15000 });
+        if (lookup.found) {
+          console.log(
+            `Found: ${lookup.rowText || ''}` +
+              (lookup.alreadyBatched
+                ? ` | batch already ${lookup.batchId}`
+                : ' | Create Batch pending')
+          );
+          // Existing sub → NEVER payment/buy (flow mistake guard).
+          if (doBuy) {
+            console.log('Payment/Buy SKIP — subscription already exists');
+          }
+          doBuy = false;
+          doBatch = true;
+          doAssign = true;
+          if (lookup.packageId && !config.packageId) {
+            config.packageId = lookup.packageId;
+          }
+        } else {
+          console.log(
+            `No subscription for ${wantedPhone}` +
+              (doBuy ? ' — Buy/Payment chalega (naya number)' : ' — Payment tick OFF hai')
+          );
+          if (!doBuy) {
+            throw new Error(
+              `Phone ${wantedPhone} pe subscription nahi mili. Pehle Generate+Payment tick se buy karo, ya sahi number daalo.`
+            );
+          }
+          // New number path only: buy then batch+assign
+          doBatch = true;
+          doAssign = true;
+        }
+      });
+    }
+
+    expect(
+      doBuy || doBatch || doAssign,
+      'Koi step nahi — Subscription / Batch / Assign mein se kam se kam ek chahiye'
+    ).toBeTruthy();
 
     let didBuy = false;
 
@@ -74,29 +118,63 @@ test.describe('Subscription flow: buy → batch → teacher @stagelearn @subscri
         );
       });
     } else {
-      console.log('Subscription (Buy) skipped — tick off');
+      console.log('Subscription (Buy) skipped — already exists / tick off');
     }
 
-    let chosenTeacher = null;
-    if (doBatch || doAssign) {
-      await test.step('Pick free teacher slot for package', async () => {
-        chosenTeacher = await assign.findAvailableTeacher();
-        if (!chosenTeacher) {
-          chosenTeacher = await assign.ensureFallbackTeacherSlot();
-          chosenTeacher.timeLabel = config.preferTimeLabel;
-          chosenTeacher.dayIndex = config.preferDayIndex;
+    let batchId = lookup?.batchId || null;
+    let needsTeacherPick = !!(doBatch || doAssign);
+
+    // If batch already exists, peek assign status first — skip teacher slot work when done.
+    if (doAssign && lookup?.alreadyBatched && batchId) {
+      await test.step('Check if teacher already assigned', async () => {
+        await assign.openBatches();
+        const info = await assign.readBatchInfo();
+        batchId = info.batchId || batchId;
+        if (!info.needsAssign) {
+          console.log('FULL FLOW already complete — teacher assigned:', info.text);
+          needsTeacherPick = false;
+          doAssign = false;
+          doBatch = false;
+        } else {
+          console.log('Batch exists, teacher pending assign');
         }
-        expect(chosenTeacher?.teacherId, 'No teacher available').toBeTruthy();
-        console.log(
-          `Teacher ${chosenTeacher.teacherId} @ ${chosenTeacher.timeLabel || config.preferTimeLabel}`
-        );
       });
     }
 
-    let batchId = null;
+    let chosenTeacher = null;
+    if (needsTeacherPick && (doBatch || doAssign)) {
+      await test.step(
+        config.forceTestTeacher
+          ? `Test teacher only (${config.fallbackTeacherName || config.fallbackTeacherId}) — create slot if missing`
+          : 'Pick free teacher slot for package',
+        async () => {
+          if (config.forceTestTeacher) {
+            chosenTeacher = await assign.ensureTestTeacherOnly();
+          } else {
+            chosenTeacher = await assign.findAvailableTeacher();
+            if (!chosenTeacher) {
+              chosenTeacher = await assign.ensureFallbackTeacherSlot();
+              chosenTeacher.timeLabel = config.preferTimeLabel;
+              chosenTeacher.dayIndex = config.preferDayIndex;
+            }
+          }
+          expect(chosenTeacher?.teacherId, 'No teacher available').toBeTruthy();
+          console.log(
+            `Teacher ${chosenTeacher.teacherId} ${chosenTeacher.teacherName || ''} @ ${chosenTeacher.timeLabel || config.preferTimeLabel}` +
+              (chosenTeacher.created ? ' (slot created)' : '')
+          );
+        }
+      );
+    }
+
     if (doBatch) {
-      await test.step('Create Batch for subscription', async () => {
+      await test.step('Create Batch for subscription (if missing)', async () => {
         expect(config.phone10, 'Phone changed before Create Batch').toBe(wantedPhone);
+        if (lookup?.alreadyBatched && batchId) {
+          console.log(`Batch already exists: ${batchId} — create skip`);
+          return;
+        }
+
         const opened = await batch.openSubscriptionCreateBatch();
         if (opened.alreadyBatched) {
           batchId = opened.batchId;
@@ -104,9 +182,9 @@ test.describe('Subscription flow: buy → batch → teacher @stagelearn @subscri
           return;
         }
 
+        expect(chosenTeacher?.teacherId, 'Teacher required before create batch').toBeTruthy();
         await batch.selectFirstTrack();
-        const timeLabel =
-          chosenTeacher?.timeLabel || config.preferTimeLabel;
+        const timeLabel = chosenTeacher?.timeLabel || config.preferTimeLabel;
         const dayName =
           DAYS[chosenTeacher?.dayIndex ?? config.preferDayIndex] || 'Monday';
         await batch.setSchedule(config.startDate, timeLabel, dayName);
@@ -117,7 +195,7 @@ test.describe('Subscription flow: buy → batch → teacher @stagelearn @subscri
         );
       });
     } else {
-      console.log('Batch skipped — tick off');
+      console.log('Batch skipped — already done / tick off');
     }
 
     if (doAssign) {
@@ -139,7 +217,7 @@ test.describe('Subscription flow: buy → batch → teacher @stagelearn @subscri
         console.log('Assigned:', row);
       });
     } else {
-      console.log('Assign Teacher skipped — tick off');
+      console.log('Assign Teacher skipped — already done / tick off');
     }
   });
 });

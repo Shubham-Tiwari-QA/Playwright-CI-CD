@@ -198,8 +198,19 @@ class AssignTeacherPage {
     return `${h}:${min} ${ampm}`;
   }
 
+  adminBase() {
+    if (this.config.adminBase) return String(this.config.adminBase).replace(/\/$/, '');
+    try {
+      return new URL(this.config.loginUrl || this.config.batchesUrl).origin;
+    } catch (_) {
+      return 'https://stagelearn.classmonitor.com';
+    }
+  }
+
   async resolveTeacherIdFromDirectory(availableRowText) {
-    await this.page.goto('https://stagelearn.classmonitor.com/learn/admin/expert/teachers', {
+    const teachersUrl =
+      this.config.teachersUrl || `${this.adminBase()}/learn/admin/expert/teachers`;
+    await this.page.goto(teachersUrl, {
       waitUntil: 'domcontentloaded',
     });
     await this.page.waitForLoadState('networkidle', { timeout: 45000 }).catch(() => {});
@@ -219,42 +230,101 @@ class AssignTeacherPage {
   }
 
   /**
-   * Create Mon 3:30–4:30 AM/PM style availability on fallback teacher when search is empty.
+   * Ensure test teacher has preferred slot; create Mon 3:30–4:30 PM if missing.
    */
   async ensureFallbackTeacherSlot() {
     const teacherId = this.config.fallbackTeacherId;
-    const editSlots = `https://stagelearn.classmonitor.com/learn/admin/expert/teacher/${teacherId}/edit-slots`;
+    const preferLabel = this.config.preferTimeLabel || '3:30 PM';
+    const prefer24 = this.config.preferTime || '15:30';
+    const editSlots = `${this.adminBase()}/learn/admin/expert/teacher/${teacherId}/edit-slots`;
     await this.page.goto(editSlots, { waitUntil: 'domcontentloaded' });
     await this.page.waitForLoadState('networkidle', { timeout: 45000 }).catch(() => {});
 
-    const hasSlot = await this.page.locator('input[name*="[start_date]"]').evaluateAll((ins) =>
-      ins.some((i) => /3:30\s*PM|15:30/i.test(i.value))
+    const slotInfo = await this.page.locator('input[name*="[start_date]"]').evaluateAll(
+      (ins, needle) => {
+        const values = ins.map((i) => String(i.value || '').trim()).filter(Boolean);
+        const preferHit = values.find(
+          (v) =>
+            new RegExp(needle.label.replace(/\s+/g, '\\s*'), 'i').test(v) ||
+            v.includes(needle.hhmm)
+        );
+        return { count: values.length, preferHit: preferHit || '', values };
+      },
+      { label: preferLabel, hhmm: prefer24 }
     );
-    if (hasSlot) {
+
+    // Already has preferred slot, or any slots on live — reuse (don't block on add-slot UI).
+    if (slotInfo.preferHit || slotInfo.count > 0) {
       return {
         teacherId,
         teacherName: this.config.fallbackTeacherName,
+        dayIndex: this.config.preferDayIndex ?? 0,
+        timeLabel: this.toAmPmLabel(slotInfo.preferHit) || preferLabel,
+        created: false,
+        existingSlots: slotInfo.count,
+      };
+    }
+
+    const addBtn = this.page.locator('#btnAddSlot');
+    if (!(await addBtn.isVisible().catch(() => false))) {
+      console.warn('No slots and no Add Slot button — continuing with preferred time label');
+      return {
+        teacherId,
+        teacherName: this.config.fallbackTeacherName,
+        dayIndex: this.config.preferDayIndex ?? 0,
+        timeLabel: preferLabel,
         created: false,
       };
     }
 
-    await this.page.locator('#btnAddSlot').click();
+    const now = new Date();
+    const join =
+      `${String(now.getDate()).padStart(2, '0')}/` +
+      `${String(now.getMonth() + 1).padStart(2, '0')}/` +
+      `${now.getFullYear()}`;
+    const endLabel = preferLabel.replace(
+      /^(\d{1,2}):(\d{2})\s*(AM|PM)$/i,
+      (_, h, m, ap) => {
+        let hour = Number(h);
+        const min = m;
+        const ampm = String(ap).toUpperCase();
+        let next = hour + 1;
+        let nextAmpm = ampm;
+        if (next === 12) nextAmpm = ampm === 'AM' ? 'PM' : 'AM';
+        if (next > 12) next = 1;
+        return `${next}:${min} ${nextAmpm}`;
+      }
+    );
+
+    await addBtn.click();
     await this.page.waitForTimeout(800);
     const key = '-10';
-    await this.page.locator(`#day_2_slot_${key}`).check({ force: true }); // Monday
-    await this.page.locator(`#start_date_slot_${key}`).evaluate((el) => {
+    const dayIndex = Number(this.config.preferDayIndex ?? 0); // 0=Mon → day_2 in UI
+    const dayCheckbox = this.page.locator(`#day_${dayIndex + 2}_slot_${key}`);
+    if (!(await dayCheckbox.isVisible().catch(() => false))) {
+      console.warn('Add-slot day checkbox missing on live UI — using preferred time without new slot');
+      return {
+        teacherId,
+        teacherName: this.config.fallbackTeacherName,
+        dayIndex: this.config.preferDayIndex ?? 0,
+        timeLabel: preferLabel,
+        created: false,
+      };
+    }
+    await dayCheckbox.check({ force: true });
+    await this.page.locator(`#start_date_slot_${key}`).evaluate((el, label) => {
       el.removeAttribute('readonly');
-      el.value = '3:30 PM';
+      el.value = label;
       el.dispatchEvent(new Event('change', { bubbles: true }));
-      if (window.jQuery) window.jQuery(el).val('3:30 PM').trigger('change');
-    });
-    await this.page.locator(`#end_date_slot_${key}`).evaluate((el) => {
+      if (window.jQuery) window.jQuery(el).val(label).trigger('change');
+    }, preferLabel);
+    await this.page.locator(`#end_date_slot_${key}`).evaluate((el, label) => {
       el.removeAttribute('readonly');
-      el.value = '4:30 PM';
-    });
-    await this.page.locator(`#joining_date_slot_${key}`).evaluate((el) => {
-      el.value = '03/12/2026';
-    });
+      el.value = label;
+    }, endLabel || '4:30 PM');
+    await this.page.locator(`#joining_date_slot_${key}`).evaluate((el, joinDate) => {
+      el.value = joinDate;
+    }, join);
     await this.page.locator(`#slot_avaliable_slot_${key}`).fill('365').catch(() => {});
 
     await this.page.evaluate(() => {
@@ -269,7 +339,119 @@ class AssignTeacherPage {
     return {
       teacherId,
       teacherName: this.config.fallbackTeacherName,
+      dayIndex: this.config.preferDayIndex ?? 0,
+      timeLabel: preferLabel,
       created: true,
+    };
+  }
+
+  isTestTeacherName(name) {
+    const pattern = String(this.config.testTeacherNamePattern || 'test').trim() || 'test';
+    const re = new RegExp(pattern, 'i');
+    const n = String(name || '');
+    return re.test(n) || /test\s*teacher|avible/i.test(n);
+  }
+
+  /**
+   * Teachers directory → ACTIVE teachers whose name matches Test teacher pattern.
+   */
+  async listActiveTestTeachers() {
+    const teachersUrl =
+      this.config.teachersUrl || `${this.adminBase()}/learn/admin/expert/teachers`;
+    await this.page.goto(teachersUrl, { waitUntil: 'domcontentloaded' });
+    await this.page.waitForLoadState('networkidle', { timeout: 45000 }).catch(() => {});
+    await this.page.waitForSelector('table tbody tr', { timeout: 30000 });
+
+    const found = [];
+    const seenPages = new Set();
+    for (let guard = 0; guard < 60; guard += 1) {
+      const pageKey = this.page.url();
+      if (seenPages.has(pageKey) && guard > 0) break;
+      seenPages.add(pageKey);
+
+      const batch = await this.page.locator('table tbody tr').evaluateAll((trs) =>
+        trs
+          .map((tr) => {
+            const text = (tr.textContent || '').replace(/\s+/g, ' ').trim();
+            const href =
+              tr
+                .querySelector('a[href*="/expert/teacher/details/"]')
+                ?.getAttribute('href') || '';
+            const id = (href.match(/details\/(\d+)/) || [])[1] || '';
+            const email = (text.match(/[\w.+-]+@[\w.-]+/i) || [])[0] || '';
+            const active = /ACTIVE/i.test(text);
+            let name = email ? text.split(email)[0] : text;
+            name = name.replace(/^\d+\s*/, '').replace(/\s+/g, ' ').trim();
+            return { id, name, email, active, raw: text.slice(0, 200) };
+          })
+          .filter((t) => t.id && t.name && t.active)
+      );
+
+      for (const t of batch) {
+        if (this.isTestTeacherName(t.name)) found.push(t);
+      }
+
+      const next = this.page.locator('.pagination a').filter({ hasText: /^›$/ }).first();
+      if (!(await next.isVisible().catch(() => false))) break;
+      const parentLi = next.locator('xpath=ancestor::li[1]');
+      const disabled = await parentLi.getAttribute('class').catch(() => '');
+      if (disabled && /disabled|active/i.test(disabled)) break;
+      await next.click();
+      await this.page.waitForTimeout(800);
+    }
+
+    const byId = new Map();
+    for (const t of found) byId.set(String(t.id), t);
+    return [...byId.values()];
+  }
+
+  /**
+   * Live/prod: only ACTIVE Test teachers. Prefer configured ID if still active,
+   * else first active Test teacher. Create slot if missing.
+   */
+  async ensureTestTeacherOnly() {
+    let chosenId = String(this.config.fallbackTeacherId || '').trim();
+    let chosenName = this.config.fallbackTeacherName || 'Test Teacher';
+
+    let activeTests = [];
+    try {
+      activeTests = await this.listActiveTestTeachers();
+    } catch (err) {
+      console.warn(
+        'Could not list active test teachers:',
+        err && err.message ? err.message : err
+      );
+    }
+
+    if (activeTests.length) {
+      const preferred = activeTests.find((t) => String(t.id) === chosenId);
+      const pick = preferred || activeTests[0];
+      chosenId = String(pick.id);
+      chosenName = pick.name || chosenName;
+      this.config.fallbackTeacherId = chosenId;
+      this.config.fallbackTeacherName = chosenName;
+      console.log(
+        `Active Test teachers (${activeTests.length}): ` +
+          activeTests.map((t) => `#${t.id} ${t.name}`).join(' | ')
+      );
+      console.log(`Using Test teacher #${chosenId} ${chosenName}`);
+    } else if (!chosenId) {
+      throw new Error(
+        'Live pe koi ACTIVE Test teacher nahi mila. Teachers list check karo / LIVE_TEST_TEACHER_PATTERN.'
+      );
+    } else {
+      console.log(
+        `Active Test teacher list empty — configured fallback #${chosenId} ${chosenName} use kar rahe hain`
+      );
+    }
+
+    const teacher = await this.ensureFallbackTeacherSlot();
+    return {
+      ...teacher,
+      teacherId: chosenId,
+      teacherName: chosenName,
+      timeLabel: teacher.timeLabel || this.config.preferTimeLabel,
+      dayIndex: teacher.dayIndex ?? this.config.preferDayIndex ?? 0,
     };
   }
 

@@ -23,43 +23,109 @@ class BuyOfflinePage {
     ).toBeVisible({ timeout: 45000 });
   }
 
+  adminBase() {
+    if (this.config.adminBase) return String(this.config.adminBase).replace(/\/$/, '');
+    try {
+      return new URL(this.config.loginUrl || this.config.subscriptionsUrl).origin;
+    } catch (_) {
+      return 'https://stagelearn.classmonitor.com';
+    }
+  }
+
   async openBuyOffline() {
-    await this.page.getByRole('link', { name: /Extras/i }).click();
-    await this.page.getByRole('link', { name: /Buy Offline W\/O OTP/i }).click();
+    // Live Extras menu often hides Buy Offline — go direct (works stage + prod).
+    const buyUrl =
+      this.config.buyOfflineUrl ||
+      `${this.adminBase()}/learn/admin/offline/buy/withoutOTP`;
+    await this.page.goto(buyUrl, { waitUntil: 'domcontentloaded' });
     await this.page.waitForLoadState('networkidle', { timeout: 45000 }).catch(() => {});
-    await expect(this.page.getByRole('textbox', { name: /Registered mobile number/i })).toBeVisible();
+
+    const mobile = this.page.getByRole('textbox', { name: /Registered mobile number/i });
+    if (await mobile.isVisible({ timeout: 8000 }).catch(() => false)) {
+      return;
+    }
+
+    // Fallback: Extras dropdown (stage).
+    await this.page.getByRole('link', { name: /Extras/i }).click().catch(() => {});
+    const buyLink = this.page.getByRole('link', { name: /Buy Offline W\/O OTP/i });
+    if (await buyLink.isVisible({ timeout: 5000 }).catch(() => false)) {
+      await buyLink.click();
+      await this.page.waitForLoadState('networkidle', { timeout: 45000 }).catch(() => {});
+    }
+    await expect(
+      mobile,
+      `Buy Offline page not open (${buyUrl})`
+    ).toBeVisible({ timeout: 20000 });
+  }
+
+  async nextBuyStep() {
+    if (/\/user_profile/i.test(this.page.url())) return 'profile';
+    if (
+      await this.page
+        .getByRole('heading', { name: /Parents Profile/i })
+        .isVisible()
+        .catch(() => false)
+    ) {
+      return 'profile';
+    }
+    if (
+      await this.page
+        .getByRole('textbox', { name: /Student Name|Child Name/i })
+        .or(this.page.locator('#txtChildName'))
+        .first()
+        .isVisible()
+        .catch(() => false)
+    ) {
+      return 'student';
+    }
+    if (
+      await this.page
+        .getByRole('link', { name: /Select Packages/i })
+        .isVisible()
+        .catch(() => false)
+    ) {
+      return 'packages';
+    }
+    if (/\/offline\/buy\/(login|student|package|payment)/i.test(this.page.url())) {
+      return 'flow';
+    }
+    return '';
   }
 
   async validateMobile() {
     const mobile = this.page.getByRole('textbox', { name: /Registered mobile number/i });
+    await expect(mobile).toBeVisible({ timeout: 20000 });
+    await mobile.click();
+    await mobile.fill('');
     await mobile.fill(this.config.phone10);
-    await this.page.getByRole('button', { name: /Validate Mobile Number/i }).click();
-    await expect(
-      this.page.getByRole('button', { name: /^Proceed$/i }),
-      `Mobile ${this.config.phone10} was not accepted`
-    ).toBeVisible({ timeout: 20000 });
-    await this.page.getByRole('button', { name: /^Proceed$/i }).click();
-    await this.page.waitForLoadState('domcontentloaded');
-    await this.page.waitForLoadState('networkidle', { timeout: 45000 }).catch(() => {});
+    // intl-tel-input: blur so CountryCode/iso bind before submit
+    await mobile.press('Tab').catch(() => {});
+    await this.page.waitForTimeout(400);
 
-    // Land on Parents Profile, student form, or package picker.
+    const validateBtn = this.page.getByRole('button', {
+      name: /Validate Mobile Number/i,
+    });
+    const proceedBtn = this.page.getByRole('button', { name: /^Proceed$/i });
+
+    if (await validateBtn.isVisible().catch(() => false)) {
+      await validateBtn.click();
+      await this.page.waitForLoadState('domcontentloaded').catch(() => {});
+      await this.page.waitForTimeout(1200);
+    }
+
+    // Live sometimes lands on profile right after Validate.
+    // Else click Proceed while still on mobile entry.
+    if (!(await this.nextBuyStep()) && (await proceedBtn.isVisible().catch(() => false))) {
+      await proceedBtn.click();
+      await this.page.waitForLoadState('domcontentloaded').catch(() => {});
+      await this.page.waitForLoadState('networkidle', { timeout: 45000 }).catch(() => {});
+    }
+
     await expect
-      .poll(
-        async () => {
-          if (/\/user_profile/i.test(this.page.url())) return 'profile';
-          if (await this.page.getByRole('heading', { name: /Parents Profile/i }).isVisible().catch(() => false)) {
-            return 'profile';
-          }
-          if (await this.page.getByRole('textbox', { name: /Student Name/i }).isVisible().catch(() => false)) {
-            return 'student';
-          }
-          if (await this.page.getByRole('link', { name: /Select Packages/i }).isVisible().catch(() => false)) {
-            return 'packages';
-          }
-          return '';
-        },
-        { timeout: 30000, message: 'Buy Offline did not open profile/student/packages after mobile Proceed' }
-      )
+      .poll(async () => this.nextBuyStep(), {
+        timeout: 45000,
+        message: 'Buy Offline did not open profile/student/packages after mobile Proceed',
+      })
       .not.toEqual('');
   }
 
@@ -408,9 +474,30 @@ class BuyOfflinePage {
     const native = this.page.locator('#txtcrmagentphone');
     await expect(native, 'CRM Agent Phone select missing').toBeAttached({ timeout: 20000 });
 
-    // Select2 hides the native <select> (aria-hidden). Prefer setting value with force.
+    const wantValue = String(this.config.agentValue || '').trim();
+    const wantName = String(this.config.agentName || 'Shubham Tiwari').trim();
+    const needles = [wantName, wantValue].filter(Boolean);
+
+    const pickValue = await native.locator('option').evaluateAll((os, preferreds) => {
+      const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+      const real = os.filter((o) => o.value && !/select/i.test(o.textContent || ''));
+      if (!real.length) return '';
+      for (const pref of preferreds) {
+        const p = norm(pref);
+        if (!p) continue;
+        const hit =
+          real.find((o) => o.value === pref) ||
+          real.find((o) => norm(o.textContent).includes(p)) ||
+          real.find((o) => p.includes(norm(o.textContent)));
+        if (hit?.value) return hit.value;
+      }
+      return '';
+    }, needles);
+
+    expect(pickValue, `CRM agent not found for "${wantName}" / "${wantValue}"`).toBeTruthy();
+
     const forced = await native
-      .selectOption(this.config.agentValue, { force: true })
+      .selectOption(pickValue, { force: true })
       .then(() => true)
       .catch(() => false);
     if (forced) {
@@ -421,19 +508,103 @@ class BuyOfflinePage {
       return;
     }
 
-    // Fallback: open Select2 UI and pick by value/text.
-    const container = this.page.locator(
-      '#select2-txtcrmagentphone-container, [aria-labelledby*="txtcrmagentphone"]'
-    ).first();
+    // Fallback: Select2 UI — search by name first.
+    const container = this.page
+      .locator(
+        '#select2-txtcrmagentphone-container, [aria-labelledby*="txtcrmagentphone"]'
+      )
+      .first();
     await container.click();
-    const search = this.page.locator('.select2-container--open input.select2-search__field, input[type="search"]').last();
-    if (await search.isVisible({ timeout: 3000 }).catch(() => false)) {
-      await search.fill(this.config.agentValue);
+    const search = this.page
+      .locator(
+        '.select2-container--open input.select2-search__field, input[type="search"]'
+      )
+      .last();
+    const searchText = wantName || wantValue;
+    if (searchText && (await search.isVisible({ timeout: 3000 }).catch(() => false))) {
+      await search.fill(searchText);
     }
-    const option = this.page.locator('.select2-results__option').filter({
-      hasText: new RegExp(this.config.agentValue),
-    }).first();
-    await option.click();
+    const options = this.page.locator(
+      '.select2-results__option:not(.select2-results__option--disabled)'
+    );
+    const byName = options.filter({ hasText: new RegExp(wantName.replace(/\s+/g, '\\s+'), 'i') }).first();
+    if (await byName.isVisible().catch(() => false)) {
+      await byName.click();
+      return;
+    }
+    const byValue = options.filter({ hasText: new RegExp(wantValue, 'i') }).first();
+    await expect(
+      byValue,
+      `CRM agent "${wantName}" not in Select2 list`
+    ).toBeVisible({ timeout: 10000 });
+    await byValue.click();
+  }
+
+  /** LiveClass payment requires start date + preferred day/time. */
+  async fillLiveClassPreferenceIfAsked() {
+    const heading = this.page.getByRole('heading', {
+      name: /preference date and time.*LiveClass/i,
+    });
+    if (!(await heading.isVisible().catch(() => false))) return false;
+
+    const start =
+      this.config.startDate ||
+      (() => {
+        const d = new Date();
+        d.setDate(d.getDate() + 4);
+        return d.toISOString().slice(0, 10);
+      })();
+
+    const dateInput = this.page
+      .locator('input[type="date"]')
+      .or(this.page.getByLabel(/Start Date/i))
+      .first();
+    if (await dateInput.isVisible().catch(() => false)) {
+      await dateInput.fill(start).catch(async () => {
+        await dateInput.evaluate((el, v) => {
+          el.value = v;
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+        }, start);
+      });
+    }
+
+    const dayName = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][
+      Number(this.config.preferDayIndex ?? 0)
+    ];
+    const dayCb = this.page.getByRole('checkbox', { name: new RegExp(`^${dayName}$`, 'i') });
+    if (await dayCb.isVisible().catch(() => false)) {
+      await dayCb.check({ force: true }).catch(() => dayCb.click({ force: true }));
+    }
+
+    const timeLabel = this.config.preferTimeLabel || '3:30 PM';
+    const timeSelect = this.page
+      .locator('select')
+      .filter({ has: this.page.locator(`option:text-matches("${timeLabel.replace(/\s+/g, '\\\\s*')}", "i")`) })
+      .first()
+      .or(
+        this.page
+          .locator('select')
+          .filter({ hasText: /Time/i })
+          .nth(Number(this.config.preferDayIndex ?? 0))
+      );
+    // Prefer the select next to the checked day.
+    const dayBlock = dayCb.locator('xpath=ancestor::div[contains(@class,"row") or contains(@class,"form")][1]');
+    const scoped = dayBlock.locator('select').first();
+    const target = (await scoped.isVisible().catch(() => false)) ? scoped : timeSelect;
+    if (await target.isVisible().catch(() => false)) {
+      await target
+        .selectOption({ label: timeLabel })
+        .catch(() => target.selectOption({ label: /3:30\s*PM/i }))
+        .catch(async () => {
+          const val = await target.locator('option').evaluateAll((os, want) => {
+            const hit = os.find((o) => new RegExp(want, 'i').test(o.textContent || ''));
+            return hit?.value || '';
+          }, '3:30\\s*PM');
+          if (val) await target.selectOption(val);
+        });
+    }
+    return true;
   }
 
   async payOffline() {
@@ -443,6 +614,7 @@ class BuyOfflinePage {
     }
 
     await this.selectCrmAgent();
+    await this.fillLiveClassPreferenceIfAsked();
 
     // Skip hidden template rows like orderitems[undefined]['price'].
     const amount = this.page
@@ -465,18 +637,22 @@ class BuyOfflinePage {
 
   async assertPaymentSaved() {
     await expect(this.page).not.toHaveURL(/\/login/i);
-    const errorPopup = this.page.locator('.swal2-popup, .alert-danger').filter({
-      hasText: /error|failed/i,
+    const errorPopup = this.page.locator('.swal2-popup.swal2-icon-error, .alert-danger').filter({
+      hasText: /error|failed|required/i,
     });
     await expect(errorPopup).toHaveCount(0);
 
-    const confirmed = this.page.getByText(/success|saved|order|confirmation/i).first();
-    const urlOk = /confirmation|order|offline/i.test(this.page.url());
-    if (!urlOk) {
-      await expect(confirmed, 'Offline payment did not show a success or order confirmation').toBeVisible({
-        timeout: 25000,
-      });
-    }
+    // Do NOT treat still-on /offline/buy as success (false pass on live).
+    const urlOk = /confirmation|thank|success|order\/\d+|orders\//i.test(this.page.url());
+    const confirmed = this.page
+      .getByText(/payment\s*(saved|successful)|order\s*(created|placed|saved)|successfully/i)
+      .or(this.page.locator('.swal2-success, .alert-success'))
+      .first();
+    if (urlOk) return;
+    await expect(
+      confirmed,
+      'Offline payment did not show a success / order confirmation'
+    ).toBeVisible({ timeout: 25000 });
   }
 }
 

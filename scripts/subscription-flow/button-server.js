@@ -11,12 +11,25 @@ const { spawn } = require('child_process');
 const { loadEnvFile } = require('../../utils/helpers');
 const {
   fetchPackagesWithTracks,
-  CACHE_PATH: PACKAGES_CACHE,
+  cachePathForTarget,
+  resolveAdminBase,
 } = require('./fetch-packages-with-tracks');
+const {
+  fetchLiveTestTeachers,
+  readTestTeachersCache,
+} = require('./fetch-live-test-teachers');
 
 const root = path.join(__dirname, '..', '..');
 const envPath = path.join(root, '.env');
 loadEnvFile(envPath);
+
+// Never die on stray spawn EPERM / unhandled rejection (Windows + Cursor shells).
+process.on('uncaughtException', (err) => {
+  console.error('[button] uncaughtException (kept alive):', err && err.message ? err.message : err);
+});
+process.on('unhandledRejection', (err) => {
+  console.error('[button] unhandledRejection (kept alive):', err && err.message ? err.message : err);
+});
 
 const PORT = Number(process.env.SUB_FLOW_BUTTON_PORT || 5056);
 const publicDir = path.join(__dirname, 'public');
@@ -25,6 +38,10 @@ const jenkinsJob =
   process.env.JENKINS_SUB_FLOW_JOB || 'ClassMonitor-Subscription-Flow-CI';
 
 const CONFIG_KEYS = [
+  'FLOW_TARGET',
+  'FLOW_ADMIN_BASE_URL',
+  'FLOW_DASHBOARD_URL',
+  'FLOW_FORCE_TEST_TEACHER',
   'FLOW_PHONE',
   'FLOW_PACKAGE',
   'FLOW_PACKAGE_ID',
@@ -32,6 +49,8 @@ const CONFIG_KEYS = [
   'FLOW_DO_BUY',
   'FLOW_DO_BATCH',
   'FLOW_DO_ASSIGN',
+  'FLOW_PASTED_PHONE',
+  'FLOW_AUTO_CHECK_BATCH_ASSIGN',
   'BUY_OFFLINE_USER_NAME',
   'BUY_OFFLINE_USER_EMAIL',
   'BUY_OFFLINE_LOCATION',
@@ -41,6 +60,7 @@ const CONFIG_KEYS = [
   'BUY_OFFLINE_PACKAGE_FILTER',
   'BUY_OFFLINE_AMOUNT',
   'BUY_OFFLINE_AGENT_VALUE',
+  'BUY_OFFLINE_AGENT_NAME',
   'FLOW_START_DATE',
   'FLOW_BATCH_REMARK',
   'FLOW_TRACK_ID',
@@ -52,6 +72,11 @@ const CONFIG_KEYS = [
   'STAGELEARN_ADMIN_EMAIL',
   'STAGELEARN_ADMIN_PASSWORD',
   'STAGELEARN_ADMIN_LOGIN_URL',
+  'LIVE_ADMIN_EMAIL',
+  'LIVE_ADMIN_PASSWORD',
+  'LIVE_HTTP_USER',
+  'LIVE_HTTP_PASSWORD',
+  'LIVE_TEST_TEACHER_PATTERN',
   'FLOW_SUBSCRIPTIONS_URL',
   'ASSIGN_TEACHER_BATCHES_URL',
   'ASSIGN_TEACHER_AVAILABLE_URL',
@@ -59,13 +84,21 @@ const CONFIG_KEYS = [
 ];
 
 const DEFAULTS = {
+  FLOW_TARGET: 'stage',
+  FLOW_ADMIN_BASE_URL: 'https://stagelearn.classmonitor.com',
+  FLOW_DASHBOARD_URL:
+    'https://stagelearn.classmonitor.com/learn/admin/dashboard',
+  FLOW_FORCE_TEST_TEACHER: '0',
   FLOW_PHONE: '8556007755',
   FLOW_PACKAGE: 'Public Speaking - 30 Sessions',
   FLOW_PACKAGE_ID: '',
   FLOW_SKIP_BUY: '0',
-  FLOW_DO_BUY: '1',
+  // Payment/Buy OFF by default — only batch+assign for existing numbers.
+  FLOW_DO_BUY: '0',
   FLOW_DO_BATCH: '1',
   FLOW_DO_ASSIGN: '1',
+  FLOW_PASTED_PHONE: '0',
+  FLOW_AUTO_CHECK_BATCH_ASSIGN: '1',
   BUY_OFFLINE_USER_NAME: 'Test automation',
   BUY_OFFLINE_USER_EMAIL: 'automation@classmonitor.com',
   BUY_OFFLINE_LOCATION: 'Indore',
@@ -73,8 +106,9 @@ const DEFAULTS = {
   BUY_OFFLINE_STUDENT_NAME: 'Child automation',
   BUY_OFFLINE_STUDENT_CLASS: 'Class 1',
   BUY_OFFLINE_PACKAGE_FILTER: 'Live Classes',
-  BUY_OFFLINE_AMOUNT: '1200',
+  BUY_OFFLINE_AMOUNT: '100',
   BUY_OFFLINE_AGENT_VALUE: '521',
+  BUY_OFFLINE_AGENT_NAME: 'Shubham Tiwari',
   FLOW_START_DATE: '',
   FLOW_BATCH_REMARK: 'automation',
   FLOW_TRACK_ID: '',
@@ -85,6 +119,11 @@ const DEFAULTS = {
   ASSIGN_TEACHER_FALLBACK_NAME: 'Avible Teacher',
   STAGELEARN_ADMIN_LOGIN_URL:
     'https://stagelearn.classmonitor.com/learn/admin/login',
+  LIVE_ADMIN_EMAIL: '',
+  LIVE_ADMIN_PASSWORD: '',
+  LIVE_HTTP_USER: '',
+  LIVE_HTTP_PASSWORD: '',
+  LIVE_TEST_TEACHER_PATTERN: 'test',
   FLOW_SUBSCRIPTIONS_URL:
     'https://stagelearn.classmonitor.com/learn/admin/live_class/subscriptions',
   ASSIGN_TEACHER_BATCHES_URL:
@@ -93,6 +132,33 @@ const DEFAULTS = {
     'https://stagelearn.classmonitor.com/learn/admin/live_class/availableTeacher',
   SUB_FLOW_EMAIL_TO: 'shubham@classmonitor.com',
 };
+
+function isProdTarget(target) {
+  const t = String(target || '').toLowerCase();
+  return t === 'prod' || t === 'live' || t === 'production';
+}
+
+function urlsForTarget(target) {
+  const adminBase = resolveAdminBase({ target: isProdTarget(target) ? 'prod' : 'stage' });
+  const prod = isProdTarget(target);
+  return {
+    FLOW_TARGET: prod ? 'prod' : 'stage',
+    FLOW_ADMIN_BASE_URL: adminBase,
+    FLOW_DASHBOARD_URL: `${adminBase}/learn/admin/dashboard`,
+    FLOW_FORCE_TEST_TEACHER: prod ? '1' : '0',
+    STAGELEARN_ADMIN_LOGIN_URL: `${adminBase}/learn/admin/login`,
+    FLOW_SUBSCRIPTIONS_URL: `${adminBase}/learn/admin/live_class/subscriptions`,
+    ASSIGN_TEACHER_BATCHES_URL: `${adminBase}/learn/admin/live_class/batches`,
+    ASSIGN_TEACHER_AVAILABLE_URL: `${adminBase}/learn/admin/live_class/availableTeacher`,
+    // Live ACTIVE Test Teacher (scraped): #117
+    ...(prod
+      ? {
+          ASSIGN_TEACHER_FALLBACK_ID: '117',
+          ASSIGN_TEACHER_FALLBACK_NAME: 'Test Teacher',
+        }
+      : {}),
+  };
+}
 
 const STUCK_MS = 45 * 60 * 1000; // auto-unlock after 45 min
 
@@ -176,13 +242,28 @@ function readBody(req) {
   });
 }
 
-function readPackagesCache() {
-  if (!fs.existsSync(PACKAGES_CACHE)) return null;
-  try {
-    return JSON.parse(fs.readFileSync(PACKAGES_CACHE, 'utf8'));
-  } catch (_) {
-    return null;
+function readPackagesCache(target = 'stage') {
+  const cachePath = cachePathForTarget(target);
+  const legacy = path.join(__dirname, 'packages-with-tracks.json');
+  const tryPaths =
+    resolveTargetSafe(target) === 'stage'
+      ? [cachePath, legacy]
+      : [cachePath];
+  for (const p of tryPaths) {
+    if (!fs.existsSync(p)) continue;
+    try {
+      return JSON.parse(fs.readFileSync(p, 'utf8'));
+    } catch (_) {
+      /* next */
+    }
   }
+  return null;
+}
+
+function resolveTargetSafe(target) {
+  const t = String(target || '').toLowerCase();
+  if (t === 'prod' || t === 'live' || t === 'production') return 'prod';
+  return 'stage';
 }
 
 function envVal(key) {
@@ -192,6 +273,17 @@ function envVal(key) {
   }
   return String(v);
 }
+
+/** Do not persist these into .env — derived from FLOW_TARGET so stage/.env stay clean. */
+const DERIVED_URL_KEYS = new Set([
+  'FLOW_ADMIN_BASE_URL',
+  'FLOW_DASHBOARD_URL',
+  'FLOW_FORCE_TEST_TEACHER',
+  'STAGELEARN_ADMIN_LOGIN_URL',
+  'FLOW_SUBSCRIPTIONS_URL',
+  'ASSIGN_TEACHER_BATCHES_URL',
+  'ASSIGN_TEACHER_AVAILABLE_URL',
+]);
 
 function getConfig() {
   const cfg = { freshPhone: false };
@@ -209,6 +301,8 @@ function getConfig() {
   if (!cfg.SUB_FLOW_EMAIL_TO) {
     cfg.SUB_FLOW_EMAIL_TO = envVal('EMAIL_TO') || DEFAULTS.SUB_FLOW_EMAIL_TO;
   }
+  // Always overlay URLs from active tab target.
+  Object.assign(cfg, urlsForTarget(cfg.FLOW_TARGET || 'stage'));
   return cfg;
 }
 
@@ -227,6 +321,11 @@ function upsertEnvKeys(updates) {
   if (text && !text.endsWith('\n')) text += '\n';
 
   for (const [key, value] of Object.entries(updates)) {
+    // Keep stage URL keys in .env stable; target switch is FLOW_TARGET only.
+    if (DERIVED_URL_KEYS.has(key)) {
+      process.env[key] = value;
+      continue;
+    }
     const line = `${key}=${value}`;
     const re = new RegExp(`^${key}=.*$`, 'm');
     if (re.test(text)) {
@@ -250,9 +349,9 @@ function buildFlowEnv(overrides = {}) {
   delete merged.freshPhone;
 
   const phone = String(merged.FLOW_PHONE || '').replace(/\D/g, '').slice(-10);
-  if (!/^[6-9]\d{9}$/.test(phone)) {
+  if (!/^[6-9]\d{8,11}$/.test(phone)) {
     throw new Error(
-      'Phone invalid/empty. Form mein 10-digit number daalo (ya Generate dabao), phir Run.'
+      'Phone invalid/empty. Form mein 9–12 digit number daalo (ya Generate dabao), phir Run.'
     );
   }
 
@@ -275,8 +374,17 @@ function buildFlowEnv(overrides = {}) {
   }
   const skipBuy = doBuy === '0' ? '1' : '0';
 
+  const target = isProdTarget(merged.FLOW_TARGET) ? 'prod' : 'stage';
+  const urlBits = urlsForTarget(target);
+  // Prod always forces test teacher only (no random free teacher).
+  const forceTest =
+    target === 'prod' || merged.FLOW_FORCE_TEST_TEACHER === '1' ? '1' : '0';
+
   const flowEnv = {
     ...merged,
+    ...urlBits,
+    FLOW_TARGET: target,
+    FLOW_FORCE_TEST_TEACHER: forceTest,
     FLOW_PHONE: phone,
     BUY_OFFLINE_PHONE: phone,
     FLOW_PACKAGE: packageName,
@@ -289,32 +397,58 @@ function buildFlowEnv(overrides = {}) {
     FLOW_DO_BATCH: doBatch,
     FLOW_DO_ASSIGN: doAssign,
     FLOW_SKIP_BUY: skipBuy,
-    FLOW_PASTED_PHONE: '0',
+    FLOW_PASTED_PHONE: merged.FLOW_PASTED_PHONE === '1' ? '1' : '0',
+    FLOW_AUTO_CHECK_BATCH_ASSIGN:
+      merged.FLOW_AUTO_CHECK_BATCH_ASSIGN === '0' ? '0' : '1',
     FLOW_PHONE_FALLBACK: '0',
   };
 
-  return { phone, flowEnv, packageName, packageId, skipBuy, doBuy, doBatch, doAssign };
+  return {
+    phone,
+    flowEnv,
+    packageName,
+    packageId,
+    skipBuy,
+    doBuy,
+    doBatch,
+    doAssign,
+    target,
+  };
 }
 
-function runCommand(command, args, envExtra = {}) {
+function childEnv(envExtra = {}) {
+  return {
+    ...process.env,
+    ...envExtra,
+    // Keep headed visible: do not force CI=true.
+    CI: 'false',
+    PLAYWRIGHT_BROWSERS_PATH:
+      process.env.PLAYWRIGHT_BROWSERS_PATH ||
+      path.join(process.env.LOCALAPPDATA || '', 'ms-playwright'),
+    PLAYWRIGHT_HTML_REPORT: 'playwright-report-subscription-flow',
+    PLAYWRIGHT_JSON_OUTPUT: 'playwright-report-subscription-flow\\results.json',
+    PLAYWRIGHT_JUNIT_OUTPUT: 'playwright-report-subscription-flow\\junit.xml',
+    PLAYWRIGHT_OUTPUT_DIR: 'test-results-subscription-flow',
+  };
+}
+
+function runSpawnOnce(command, args, envExtra, useShell) {
   return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+
     const child = spawn(command, args, {
       cwd: root,
-      env: {
-        ...process.env,
-        ...envExtra,
-        // Keep headed visible: do not force CI=true.
-        CI: 'false',
-        PLAYWRIGHT_BROWSERS_PATH:
-          process.env.PLAYWRIGHT_BROWSERS_PATH ||
-          path.join(process.env.LOCALAPPDATA || '', 'ms-playwright'),
-        PLAYWRIGHT_HTML_REPORT: 'playwright-report-subscription-flow',
-        PLAYWRIGHT_JSON_OUTPUT: 'playwright-report-subscription-flow\\results.json',
-        PLAYWRIGHT_JUNIT_OUTPUT: 'playwright-report-subscription-flow\\junit.xml',
-        PLAYWRIGHT_OUTPUT_DIR: 'test-results-subscription-flow',
-      },
-      shell: true,
+      env: childEnv(envExtra),
+      shell: !!useShell,
       windowsHide: true,
+      // Avoid inheriting Cursor/agent handle locks that trigger Windows EPERM.
+      detached: false,
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
 
     let stdout = '';
@@ -325,10 +459,38 @@ function runCommand(command, args, envExtra = {}) {
     child.stderr.on('data', (chunk) => {
       stderr += chunk.toString();
     });
+    child.on('error', (err) => {
+      finish({
+        code: 1,
+        stdout,
+        stderr: String(err && err.message ? err.message : err),
+        spawnError: true,
+      });
+    });
     child.on('close', (code) => {
-      resolve({ code: code ?? 1, stdout, stderr });
+      finish({ code: code ?? 1, stdout, stderr, spawnError: false });
     });
   });
+}
+
+async function runCommand(command, args, envExtra = {}) {
+  // Prefer direct node.exe (no npm.cmd) — Windows often returns EPERM on .cmd spawn.
+  let result = await runSpawnOnce(command, args, envExtra, false);
+  if (
+    result.spawnError &&
+    /eperm|einval|enoent/i.test(result.stderr || '') &&
+    process.platform === 'win32'
+  ) {
+    // Fallback: cmd.exe /c "node.exe" args… (still not npm.cmd)
+    const quoted = [command, ...args].map((a) => `"${String(a).replace(/"/g, '\\"')}"`).join(' ');
+    result = await runSpawnOnce('cmd.exe', ['/d', '/s', '/c', quoted], envExtra, false);
+  }
+  return result;
+}
+
+function nodeBin() {
+  // Absolute node.exe path — relative "node" can EPERM under some Windows shells.
+  return process.execPath || 'node';
 }
 
 function parseCountsFromJunit() {
@@ -458,20 +620,36 @@ async function runSubscriptionFlow(form = {}, onLog = () => {}) {
     log('Saved form edits to .env');
   }
 
-  const { phone, flowEnv, packageName, packageId, doBuy, doBatch, doAssign } =
+  const { phone, flowEnv, packageName, packageId, doBuy, doBatch, doAssign, target } =
     buildFlowEnv(form);
 
+  log(`Target: ${target} · ${flowEnv.FLOW_ADMIN_BASE_URL}`);
+  log(`Dashboard: ${flowEnv.FLOW_DASHBOARD_URL}`);
+  log(
+    `Teacher mode: ${
+      flowEnv.FLOW_FORCE_TEST_TEACHER === '1'
+        ? `TEST ONLY (${flowEnv.ASSIGN_TEACHER_FALLBACK_NAME || flowEnv.ASSIGN_TEACHER_FALLBACK_ID}) — slot create if missing`
+        : 'any free teacher (fallback if empty)'
+    }`
+  );
   log(`EXACT phone: ${phone}`);
   log(`EXACT package: ${packageName} (id ${packageId || '-'})`);
   log(`EXACT track: ${flowEnv.FLOW_TRACK_ID || '-'}`);
   log(
-    `Ticks → Subscription:${doBuy === '1' ? 'ON' : 'off'} | Batch:${doBatch === '1' ? 'ON' : 'off'} | Assign:${doAssign === '1' ? 'ON' : 'off'}`
+    `Ticks → Subscription:${doBuy === '1' ? 'ON' : 'off'} | Batch:${doBatch === '1' ? 'ON' : 'off'} | Assign:${doAssign === '1' ? 'ON' : 'off'}` +
+      ` | pasted=${flowEnv.FLOW_PASTED_PHONE === '1' ? 'yes' : 'no'} autoCheck=${flowEnv.FLOW_AUTO_CHECK_BATCH_ASSIGN !== '0' ? 'ON' : 'off'}`
   );
   log('1/3 Headed subscription flow…');
 
   const test = await runCommand(
-    'npm',
-    ['run', 'test:subscription-flow:headed'],
+    nodeBin(),
+    [
+      path.join(root, 'node_modules', '@playwright', 'test', 'cli.js'),
+      'test',
+      'tests/stagelearn/subscription-flow.spec.js',
+      '--project=chromium',
+      '--headed',
+    ],
     flowEnv
   );
   tailLines(test.stdout, 15).forEach((line) => log(line));
@@ -496,25 +674,35 @@ async function runSubscriptionFlow(form = {}, onLog = () => {}) {
   log(`Status: Passed ${counts.passed}/${counts.total} · phone ${phone}`);
 
   log('2/3 Sending email…');
-  const mail = await runCommand('npm', ['run', 'subscription-flow:email'], {
-    ...flowEnv,
-    SUB_FLOW_STATUS: counts.failed ? 'FAILURE' : 'SUCCESS',
-    SUB_FLOW_EMAIL_VIA: 'Local Button',
-  });
+  const mail = await runCommand(
+    nodeBin(),
+    [path.join(root, 'scripts', 'subscription-flow', 'send-report-email.js')],
+    {
+      ...flowEnv,
+      SUB_FLOW_STATUS: counts.failed ? 'FAILURE' : 'SUCCESS',
+      SUB_FLOW_EMAIL_VIA: 'Local Button',
+    }
+  );
   const emailSent = mail.code === 0;
   log(emailSent ? 'Email: sent' : 'Email: failed');
   if (!emailSent) {
     tailLines(mail.stderr || mail.stdout, 6).forEach((line) => log(line));
   }
 
-  log('3/3 Triggering Jenkins…');
-  const jenkinsLogs = [];
-  const jenkinsStarted = await triggerJenkins(jenkinsLogs, flowEnv);
-  jenkinsLogs.forEach((line) => log(line));
+  let jenkinsStarted = false;
+  if (target === 'prod') {
+    log('3/3 Jenkins skipped (Production / live run — CI stays on stage)');
+  } else {
+    log('3/3 Triggering Jenkins…');
+    const jenkinsLogs = [];
+    jenkinsStarted = await triggerJenkins(jenkinsLogs, flowEnv);
+    jenkinsLogs.forEach((line) => log(line));
+  }
 
   return {
     ok: test.code === 0 && counts.failed === 0 && counts.total > 0,
     phone,
+    target,
     ...counts,
     emailSent,
     jenkinsStarted,
@@ -586,10 +774,12 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/packages') {
-    const cached = readPackagesCache();
+    const target = resolveTargetSafe(url.searchParams.get('target') || process.env.FLOW_TARGET);
+    const cached = readPackagesCache(target);
     if (cached) return sendJson(res, 200, { ok: true, ...cached });
     return sendJson(res, 200, {
       ok: true,
+      target,
       packagesWithTracksCount: 0,
       withTracks: [],
       packages: [],
@@ -599,7 +789,46 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === 'POST' && url.pathname === '/api/packages/refresh') {
     try {
-      const data = await fetchPackagesWithTracks();
+      const body = await readBody(req);
+      const target = resolveTargetSafe(
+        body.target || url.searchParams.get('target') || process.env.FLOW_TARGET
+      );
+      // Persist HTTP basic auth from form before scrape (prod needs it).
+      const authBits = sanitizeOverrides(body);
+      if (Object.keys(authBits).length) upsertEnvKeys(authBits);
+      const data = await fetchPackagesWithTracks({ target });
+      return sendJson(res, 200, { ok: true, ...data });
+    } catch (err) {
+      return sendJson(res, 500, {
+        ok: false,
+        error: String(err && err.message ? err.message : err),
+      });
+    }
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/test-teachers') {
+    const target = resolveTargetSafe(
+      url.searchParams.get('target') || process.env.FLOW_TARGET
+    );
+    const cached = readTestTeachersCache(target);
+    if (cached) return sendJson(res, 200, { ok: true, ...cached });
+    return sendJson(res, 200, {
+      ok: true,
+      target,
+      activeTestTeachers: [],
+      note: 'Cache empty — click Refresh Test teachers',
+    });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/test-teachers/refresh') {
+    try {
+      const body = await readBody(req);
+      const target = resolveTargetSafe(
+        body.target || url.searchParams.get('target') || process.env.FLOW_TARGET
+      );
+      const authBits = sanitizeOverrides(body);
+      if (Object.keys(authBits).length) upsertEnvKeys(authBits);
+      const data = await fetchLiveTestTeachers({ target });
       return sendJson(res, 200, { ok: true, ...data });
     } catch (err) {
       return sendJson(res, 500, {
@@ -676,12 +905,24 @@ server.on('error', (err) => {
 server.listen(PORT, '127.0.0.1', () => {
   const page = `http://127.0.0.1:${PORT}`;
   console.log(`Subscription Flow Button ready: ${page}`);
-  // Bat/shortcut opens Chrome; avoid extra tabs on every restart.
+  // Optional browser open — never let spawn EPERM kill the server (Cursor/Win lock).
   if (process.env.SUB_FLOW_OPEN_BROWSER === '1' && process.platform === 'win32') {
-    spawn('cmd', ['/c', 'start', 'chrome', page], {
-      windowsHide: true,
-      detached: true,
-      stdio: 'ignore',
-    }).unref();
+    try {
+      const opener = spawn(
+        process.env.ComSpec || 'cmd.exe',
+        ['/d', '/s', '/c', `start "" "${page}"`],
+        {
+          windowsHide: true,
+          detached: true,
+          stdio: 'ignore',
+        }
+      );
+      opener.on('error', (err) => {
+        console.warn(`Browser open skipped: ${err && err.message ? err.message : err}`);
+      });
+      opener.unref();
+    } catch (err) {
+      console.warn(`Browser open skipped: ${err && err.message ? err.message : err}`);
+    }
   }
 });
