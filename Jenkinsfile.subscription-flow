@@ -27,6 +27,11 @@ pipeline {
       defaultValue: '',
       description: 'Optional override package name. Empty = use workspace .env FLOW_PACKAGE'
     )
+    booleanParam(
+      name: 'SUB_FLOW_SEND_EMAIL',
+      defaultValue: false,
+      description: 'Send status email (SUCCESS/FAILURE). Keep OFF for auto poll/cron. Turn ON only for manual/button runs that should mail.'
+    )
   }
 
   // Auto-run:
@@ -278,10 +283,13 @@ Flow: Buy Offline → Create Batch → Assign Teacher
       }
 
       script {
-        // No email on ABORTED / NOT_BUILT (manual stop should stay silent).
+        // Auto poll/cron: no mail. Mail only when SUB_FLOW_SEND_EMAIL=true (manual).
         def result = (currentBuild.currentResult ?: '').toUpperCase()
+        def sendEmail = (params.SUB_FLOW_SEND_EMAIL == true || "${params.SUB_FLOW_SEND_EMAIL}" == 'true')
         if (result == 'ABORTED' || result == 'NOT_BUILT') {
           echo "Skipping status email because build result is ${result}"
+        } else if (!sendEmail) {
+          echo "Skipping status email (SUB_FLOW_SEND_EMAIL=false). Auto CI stays silent; local button still mails when you Run."
         } else {
           try {
             def recipient = (params.SUB_FLOW_EMAIL_TO ?: env.SUB_FLOW_EMAIL_TO ?: 'shubham@classmonitor.com').trim()

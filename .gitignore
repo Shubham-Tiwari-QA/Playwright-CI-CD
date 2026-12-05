@@ -12,6 +12,10 @@ node_modules/
 /playwright-report-subscription-flow/
 /playwright-report-*.zip
 /scripts/subscription-flow/packages-with-tracks.json
+/scripts/subscription-flow/packages-with-tracks.stage.json
+/scripts/subscription-flow/packages-with-tracks.prod.json
+/scripts/subscription-flow/test-teachers.stage.json
+/scripts/subscription-flow/test-teachers.prod.json
 /blob-report/
 /playwright/.cache/
 /playwright/.auth/
@@ -36,6 +40,10 @@ jmeter.log
 
 # CRM daily report runtime artifacts
 /logs/crm-daily-report/
+/logs/subscription-flow-button/
+
+# Local one-off probe scripts (do not commit)
+/scripts/subscription-flow/_*.js
 /state/crm-daily-report/
 /artifacts/crm-daily-report/
 

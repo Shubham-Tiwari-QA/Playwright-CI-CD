@@ -27,6 +27,7 @@ Optional: import `jenkins-job-configs/ClassMonitor-Subscription-Flow-CI.config.x
 | `SUB_FLOW_GIT_BRANCH` | `feature/subscription-flow-e2e` | Branch to build |
 | `FLOW_PHONE` | empty | Override phone for this run (else `.env`) |
 | `FLOW_PACKAGE` | empty | Override package for this run (else `.env`) |
+| `SUB_FLOW_SEND_EMAIL` | **false** | Mail ON only when true. Auto poll/cron stays silent. Local button already mails on Run. |
 
 ## Secrets
 
@@ -34,12 +35,10 @@ Jenkins copies `E:\ClassMonitor-Automation\.env` into the job workspace (same pa
 
 ## What the email contains
 
-- **Status** (SUCCESS / FAILURE only — **ABORTED / NOT_BUILT pe mail nahi jati**)
-- Phone + Package
-- Total / Passed / Failed
-- Build time (IST)
-- Attachment: `playwright-report-subscription-flow.zip`
-- Attachment: `subscription-flow-execution-summary.txt`
+- **Default: no Jenkins email** on auto SUCCESS/FAILURE (`SUB_FLOW_SEND_EMAIL=false`)
+- Mail only when you Run the local button (subject: `Subscription Flow (Local Button) - …`) or manually build with `SUB_FLOW_SEND_EMAIL=true`
+- **ABORTED / NOT_BUILT** pe mail nahi jati
+- Phone + Package, Total / Passed / Failed, IST time, HTML ZIP + summary attachments
 
 Nodemailer is preferred; if it fails, Jenkins `emailext` is the fallback.
 

@@ -1,11 +1,13 @@
 /**
- * Login to stagelearn and build full package list:
+ * Login to admin and build full package list:
  *  - Live / 1-1 (Available Teachers + Buy Offline Live Class cards)
  *  - Kit / Skill Booster / Annual Kit (Buy Offline cards)
  *  - Published tracks grouped onto matching packages
  *
- * Cache: scripts/subscription-flow/packages-with-tracks.json
- * UI uses `allPackages` (everything). `withTracks` kept for compatibility.
+ * Cache:
+ *  - stage → scripts/subscription-flow/packages-with-tracks.stage.json
+ *  - prod  → scripts/subscription-flow/packages-with-tracks.prod.json
+ * Legacy alias: packages-with-tracks.json (stage)
  */
 const fs = require('fs');
 const path = require('path');
@@ -15,25 +17,89 @@ const { loadEnvFile, uniqueIndianMobile } = require('../../utils/helpers');
 const root = path.join(__dirname, '..', '..');
 loadEnvFile(path.join(root, '.env'));
 
-const CACHE_PATH = path.join(__dirname, 'packages-with-tracks.json');
+const CACHE_STAGE = path.join(__dirname, 'packages-with-tracks.stage.json');
+const CACHE_PROD = path.join(__dirname, 'packages-with-tracks.prod.json');
+/** @deprecated prefer cachePathForTarget — kept for older callers */
+const CACHE_PATH = CACHE_STAGE;
 
-async function login(page) {
-  await page.goto(
-    process.env.STAGELEARN_ADMIN_LOGIN_URL ||
-      'https://stagelearn.classmonitor.com/learn/admin/login',
-    { waitUntil: 'domcontentloaded' }
-  );
-  await page.getByRole('textbox', { name: 'E-Mail Address' }).fill(process.env.STAGELEARN_ADMIN_EMAIL);
-  await page.getByRole('textbox', { name: 'Password' }).fill(process.env.STAGELEARN_ADMIN_PASSWORD);
+function resolveTarget(opts = {}) {
+  const raw = String(
+    opts.target || process.env.FLOW_TARGET || 'stage'
+  ).toLowerCase();
+  if (raw === 'prod' || raw === 'live' || raw === 'production') return 'prod';
+  return 'stage';
+}
+
+function resolveAdminBase(opts = {}) {
+  const target = resolveTarget(opts);
+  const explicit = String(
+    opts.adminBase || process.env.FLOW_ADMIN_BASE_URL || ''
+  ).replace(/\/$/, '');
+  if (explicit) return explicit;
+  if (target === 'prod') return 'https://classmonitor.com';
+  const login = process.env.STAGELEARN_ADMIN_LOGIN_URL || '';
+  if (login) {
+    try {
+      return new URL(login).origin;
+    } catch (_) {
+      /* ignore */
+    }
+  }
+  return 'https://stagelearn.classmonitor.com';
+}
+
+function cachePathForTarget(target) {
+  return resolveTarget({ target }) === 'prod' ? CACHE_PROD : CACHE_STAGE;
+}
+
+function httpCredentialsFor(adminBase) {
+  const isProd = /classmonitor\.com$/i.test(adminBase) && !/stagelearn/i.test(adminBase);
+  if (!isProd) return null;
+  // Live HTTP Basic = same as stage admin id/password unless LIVE_HTTP_* set.
+  const username =
+    process.env.LIVE_HTTP_USER ||
+    process.env.LIVE_BASIC_USER ||
+    process.env.LIVE_ADMIN_EMAIL ||
+    process.env.STAGELEARN_ADMIN_EMAIL ||
+    '';
+  const password =
+    process.env.LIVE_HTTP_PASSWORD ||
+    process.env.LIVE_BASIC_PASSWORD ||
+    process.env.LIVE_ADMIN_PASSWORD ||
+    process.env.STAGELEARN_ADMIN_PASSWORD ||
+    '';
+  if (!username || !password) return null;
+  return { username, password };
+}
+
+async function login(page, adminBase) {
+  const isProd = /classmonitor\.com$/i.test(adminBase) && !/stagelearn/i.test(adminBase);
+  const loginUrl = isProd
+    ? process.env.LIVE_ADMIN_LOGIN_URL || `${adminBase}/learn/admin/login`
+    : process.env.STAGELEARN_ADMIN_LOGIN_URL || `${adminBase}/learn/admin/login`;
+  const email = isProd
+    ? process.env.LIVE_ADMIN_EMAIL || process.env.STAGELEARN_ADMIN_EMAIL
+    : process.env.STAGELEARN_ADMIN_EMAIL;
+  const password = isProd
+    ? process.env.LIVE_ADMIN_PASSWORD || process.env.STAGELEARN_ADMIN_PASSWORD
+    : process.env.STAGELEARN_ADMIN_PASSWORD;
+
+  await page.goto(loginUrl, { waitUntil: 'domcontentloaded' });
+  if (/401|Unauthorized/i.test(await page.title().catch(() => ''))) {
+    throw new Error(
+      'Live admin HTTP Basic Auth (401). Set LIVE_HTTP_USER + LIVE_HTTP_PASSWORD in .env / button.'
+    );
+  }
+  await page.getByRole('textbox', { name: 'E-Mail Address' }).fill(email);
+  await page.getByRole('textbox', { name: 'Password' }).fill(password);
   await page.getByRole('button', { name: 'Login' }).click();
   await page.waitForLoadState('networkidle', { timeout: 60000 }).catch(() => {});
 }
 
-async function listAvailableTeacherPackages(page) {
-  await page.goto(
-    'https://stagelearn.classmonitor.com/learn/admin/live_class/availableTeacher',
-    { waitUntil: 'domcontentloaded' }
-  );
+async function listAvailableTeacherPackages(page, adminBase) {
+  await page.goto(`${adminBase}/learn/admin/live_class/availableTeacher`, {
+    waitUntil: 'domcontentloaded',
+  });
   await page.waitForSelector('#selPackageList', { timeout: 30000 });
   return page.locator('#selPackageList option').evaluateAll((os) =>
     os
@@ -56,13 +122,12 @@ function classifyKind(text) {
   return 'other';
 }
 
-async function scrapeBuyOfflinePackages(page) {
+async function scrapeBuyOfflinePackages(page, adminBase) {
   const phone = uniqueIndianMobile();
 
-  await page.goto(
-    'https://stagelearn.classmonitor.com/learn/admin/offline/buy/withoutOTP',
-    { waitUntil: 'domcontentloaded' }
-  );
+  await page.goto(`${adminBase}/learn/admin/offline/buy/withoutOTP`, {
+    waitUntil: 'domcontentloaded',
+  });
   await page.waitForLoadState('networkidle', { timeout: 45000 }).catch(() => {});
   await page
     .getByRole('textbox', { name: /Registered mobile number/i })
@@ -149,7 +214,6 @@ async function scrapeBuyOfflinePackages(page) {
           el.getAttribute('data-package-id') ||
           '';
         const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
-        // Title is usually before Live Class / Annual Kit / Skill Booster label.
         let name = text;
         const cut = text.search(
           /Live Class|Annual Kit|Skill Booster|Physical Kit|Recorded|Group\)/i
@@ -170,11 +234,10 @@ async function scrapeBuyOfflinePackages(page) {
   }));
 }
 
-async function scrapePublishedTracks(page) {
-  await page.goto(
-    'https://stagelearn.classmonitor.com/learn/admin/live_class/tracks?status=Published',
-    { waitUntil: 'domcontentloaded' }
-  );
+async function scrapePublishedTracks(page, adminBase) {
+  await page.goto(`${adminBase}/learn/admin/live_class/tracks?status=Published`, {
+    waitUntil: 'domcontentloaded',
+  });
   await page.waitForSelector('table tbody tr', { timeout: 30000 });
 
   const tracks = [];
@@ -251,7 +314,6 @@ function mergePackages(teacherPkgs, buyPkgs, tracks) {
     if (byId.has(id)) {
       const cur = byId.get(id);
       if (!cur.sources.includes(p.source)) cur.sources.push(p.source);
-      // Prefer richer Buy Offline kind (kit vs 1-1).
       if (p.kind && p.kind !== 'other') cur.kind = p.kind;
       if (p.name && p.name.length > cur.packageName.length) cur.packageName = p.name;
     } else {
@@ -308,29 +370,40 @@ function mergePackages(teacherPkgs, buyPkgs, tracks) {
     });
 }
 
-async function fetchPackagesWithTracks() {
+async function fetchPackagesWithTracks(opts = {}) {
+  const target = resolveTarget(opts);
+  const adminBase = resolveAdminBase({ ...opts, target });
+  const cachePath = cachePathForTarget(target);
+
   const browser = await chromium.launch({
     channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome',
     headless: true,
   });
   try {
-    const page = await browser.newPage();
-    await login(page);
+    const creds = httpCredentialsFor(adminBase);
+    const context = await browser.newContext({
+      ignoreHTTPSErrors: true,
+      ...(creds ? { httpCredentials: creds } : {}),
+    });
+    const page = await context.newPage();
+    await login(page, adminBase);
 
-    const teacherPkgs = await listAvailableTeacherPackages(page);
+    const teacherPkgs = await listAvailableTeacherPackages(page, adminBase);
     let buyPkgs = [];
     try {
-      buyPkgs = await scrapeBuyOfflinePackages(page);
+      buyPkgs = await scrapeBuyOfflinePackages(page, adminBase);
     } catch (err) {
       console.warn('Buy Offline package scrape failed:', err && err.message ? err.message : err);
     }
-    const tracks = await scrapePublishedTracks(page);
+    const tracks = await scrapePublishedTracks(page, adminBase);
 
     const allPackages = mergePackages(teacherPkgs, buyPkgs, tracks);
     const withTracks = allPackages.filter((p) => p.trackCount > 0);
 
     const payload = {
       fetchedAt: new Date().toISOString(),
+      target,
+      adminBase,
       packageCount: allPackages.length,
       liveCount: allPackages.filter((p) => p.kind === '1-1' || p.kind === 'group').length,
       kitCount: allPackages.filter((p) => p.kind === 'kit').length,
@@ -339,12 +412,19 @@ async function fetchPackagesWithTracks() {
       packages: teacherPkgs,
       buyOfflinePackages: buyPkgs,
       allPackages,
-      // UI primary list = everything (1-1 + kit + others)
       withTracks: allPackages,
       withTracksOnly: withTracks,
     };
 
-    fs.writeFileSync(CACHE_PATH, JSON.stringify(payload, null, 2), 'utf8');
+    fs.writeFileSync(cachePath, JSON.stringify(payload, null, 2), 'utf8');
+    // Keep legacy stage cache path in sync for older readers.
+    if (target === 'stage') {
+      fs.writeFileSync(
+        path.join(__dirname, 'packages-with-tracks.json'),
+        JSON.stringify(payload, null, 2),
+        'utf8'
+      );
+    }
     return payload;
   } finally {
     await browser.close();
@@ -352,9 +432,11 @@ async function fetchPackagesWithTracks() {
 }
 
 async function main() {
-  const data = await fetchPackagesWithTracks();
+  const data = await fetchPackagesWithTracks({
+    target: process.env.FLOW_TARGET || 'stage',
+  });
   console.log(
-    `Packages: ${data.packageCount} total · 1-1/group ${data.liveCount} · kit ${data.kitCount} · with tracks ${data.packagesWithTracksCount}`
+    `[${data.target}] ${data.adminBase} · Packages: ${data.packageCount} total · 1-1/group ${data.liveCount} · kit ${data.kitCount} · with tracks ${data.packagesWithTracksCount}`
   );
   for (const p of data.allPackages) {
     console.log(
@@ -373,4 +455,12 @@ if (require.main === module) {
   });
 }
 
-module.exports = { fetchPackagesWithTracks, CACHE_PATH };
+module.exports = {
+  fetchPackagesWithTracks,
+  CACHE_PATH,
+  CACHE_STAGE,
+  CACHE_PROD,
+  cachePathForTarget,
+  resolveAdminBase,
+  resolveTarget,
+};

@@ -105,6 +105,42 @@
       font-size: 0.92rem;
     }
     .check input { width: auto; }
+    .tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin: 0 0 14px;
+    }
+    .tab {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 12px 10px;
+      background: #0f1a2c;
+      color: var(--muted);
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .tab.active {
+      background: #115e59;
+      color: #ecfdf5;
+      border-color: #0d9488;
+    }
+    .env-banner {
+      margin: 0 0 14px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: #0b1220;
+      font-size: 0.88rem;
+      line-height: 1.45;
+      text-align: left;
+    }
+    .env-banner a { color: #5eead4; }
+    .env-banner.prod {
+      border-color: #b45309;
+      background: #1c1410;
+    }
     .actions {
       display: grid;
       grid-template-columns: 1fr 1.4fr;
@@ -178,23 +214,39 @@
     <main class="card">
       <h1>Subscription Flow Check</h1>
       <p class="sub">
-        Jo banana hai uspe tick karo — sirf wahi chalega (Subscription / Batch / Assign).
+        Number daalo → check → batch (agar nahi) → teacher assign.
+        Payment/Buy default OFF — sirf naya number pe Generate + Subscription tick.
       </p>
 
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab active" id="tabStage" data-target="stage">Stagelearn</button>
+        <button type="button" class="tab" id="tabProd" data-target="prod">Production (Live)</button>
+      </div>
+      <div id="envBanner" class="env-banner">
+        Stage ·
+        <a id="dashboardLink" href="https://stagelearn.classmonitor.com/learn/admin/dashboard" target="_blank" rel="noopener">Admin dashboard</a>
+        <span id="teacherModeNote"> · free teacher / fallback</span>
+      </div>
+
       <form id="cfgForm">
+        <input type="hidden" id="FLOW_TARGET" name="FLOW_TARGET" value="stage" />
+        <input type="hidden" id="FLOW_ADMIN_BASE_URL" name="FLOW_ADMIN_BASE_URL" value="https://stagelearn.classmonitor.com" />
+        <input type="hidden" id="FLOW_DASHBOARD_URL" name="FLOW_DASHBOARD_URL" value="https://stagelearn.classmonitor.com/learn/admin/dashboard" />
+        <input type="hidden" id="FLOW_FORCE_TEST_TEACHER" name="FLOW_FORCE_TEST_TEACHER" value="0" />
+
         <details class="section" open>
           <summary>Kya banana hai? (tick karo)</summary>
           <div class="fields">
             <div class="field full">
               <label class="check">
-                <input type="checkbox" id="tickBuy" checked />
-                Subscription banao (Buy Offline)
+                <input type="checkbox" id="tickBuy" />
+                Payment / Subscription (Buy Offline) — sirf naya number
               </label>
             </div>
             <div class="field full">
               <label class="check">
                 <input type="checkbox" id="tickBatch" checked />
-                Batch banao (Create Batch)
+                Batch banao (Create Batch) — missing ho to
               </label>
             </div>
             <div class="field full">
@@ -203,10 +255,12 @@
                 Teacher assign karo
               </label>
             </div>
-            <input type="hidden" id="FLOW_DO_BUY" name="FLOW_DO_BUY" value="1" />
+            <input type="hidden" id="FLOW_DO_BUY" name="FLOW_DO_BUY" value="0" />
             <input type="hidden" id="FLOW_DO_BATCH" name="FLOW_DO_BATCH" value="1" />
             <input type="hidden" id="FLOW_DO_ASSIGN" name="FLOW_DO_ASSIGN" value="1" />
-            <input type="hidden" id="FLOW_SKIP_BUY" name="FLOW_SKIP_BUY" value="0" />
+            <input type="hidden" id="FLOW_SKIP_BUY" name="FLOW_SKIP_BUY" value="1" />
+            <input type="hidden" id="FLOW_PASTED_PHONE" name="FLOW_PASTED_PHONE" value="0" />
+            <input type="hidden" id="FLOW_AUTO_CHECK_BATCH_ASSIGN" name="FLOW_AUTO_CHECK_BATCH_ASSIGN" value="1" />
           </div>
         </details>
 
@@ -283,7 +337,11 @@
               <input id="BUY_OFFLINE_AMOUNT" name="BUY_OFFLINE_AMOUNT" />
             </div>
             <div class="field">
-              <label for="BUY_OFFLINE_AGENT_VALUE">Agent value</label>
+              <label for="BUY_OFFLINE_AGENT_NAME">CRM Agent name</label>
+              <input id="BUY_OFFLINE_AGENT_NAME" name="BUY_OFFLINE_AGENT_NAME" placeholder="Shubham Tiwari" />
+            </div>
+            <div class="field">
+              <label for="BUY_OFFLINE_AGENT_VALUE">Agent value (id)</label>
               <input id="BUY_OFFLINE_AGENT_VALUE" name="BUY_OFFLINE_AGENT_VALUE" />
             </div>
           </div>
@@ -312,13 +370,21 @@
               <label for="ASSIGN_TEACHER_TIME_LABEL">Prefer time label</label>
               <input id="ASSIGN_TEACHER_TIME_LABEL" name="ASSIGN_TEACHER_TIME_LABEL" />
             </div>
+            <div class="field full" id="testTeacherSelectWrap">
+              <label for="testTeacherSelect">Active Test teachers (live / stage)</label>
+              <select id="testTeacherSelect"></select>
+              <div id="testTeacherMeta" style="margin-top:6px;color:#94a3b8;font-size:0.82rem;text-align:left;"></div>
+            </div>
             <div class="field">
-              <label for="ASSIGN_TEACHER_FALLBACK_ID">Fallback teacher ID</label>
+              <label for="ASSIGN_TEACHER_FALLBACK_ID">Test teacher ID</label>
               <input id="ASSIGN_TEACHER_FALLBACK_ID" name="ASSIGN_TEACHER_FALLBACK_ID" />
             </div>
             <div class="field">
-              <label for="ASSIGN_TEACHER_FALLBACK_NAME">Fallback teacher name</label>
+              <label for="ASSIGN_TEACHER_FALLBACK_NAME">Test teacher name</label>
               <input id="ASSIGN_TEACHER_FALLBACK_NAME" name="ASSIGN_TEACHER_FALLBACK_NAME" />
+            </div>
+            <div class="field" style="align-self:end;">
+              <button id="refreshTeachersBtn" type="button" style="padding:10px 12px;font-size:0.9rem;background:#334155;">Refresh Test teachers</button>
             </div>
           </div>
         </details>
@@ -327,12 +393,32 @@
           <summary>Login / URLs (advanced)</summary>
           <div class="fields">
             <div class="field">
-              <label for="STAGELEARN_ADMIN_EMAIL">Admin email</label>
+              <label for="STAGELEARN_ADMIN_EMAIL">Admin email (stage)</label>
               <input id="STAGELEARN_ADMIN_EMAIL" name="STAGELEARN_ADMIN_EMAIL" />
             </div>
             <div class="field">
-              <label for="STAGELEARN_ADMIN_PASSWORD">Admin password</label>
+              <label for="STAGELEARN_ADMIN_PASSWORD">Admin password (stage)</label>
               <input id="STAGELEARN_ADMIN_PASSWORD" name="STAGELEARN_ADMIN_PASSWORD" type="password" />
+            </div>
+            <div class="field">
+              <label for="LIVE_ADMIN_EMAIL">Admin email (production)</label>
+              <input id="LIVE_ADMIN_EMAIL" name="LIVE_ADMIN_EMAIL" />
+            </div>
+            <div class="field">
+              <label for="LIVE_ADMIN_PASSWORD">Admin password (production)</label>
+              <input id="LIVE_ADMIN_PASSWORD" name="LIVE_ADMIN_PASSWORD" type="password" />
+            </div>
+            <div class="field">
+              <label for="LIVE_HTTP_USER">Live HTTP Basic user (blank = stage email)</label>
+              <input id="LIVE_HTTP_USER" name="LIVE_HTTP_USER" autocomplete="off" placeholder="same as stage" />
+            </div>
+            <div class="field">
+              <label for="LIVE_HTTP_PASSWORD">Live HTTP Basic password (blank = stage)</label>
+              <input id="LIVE_HTTP_PASSWORD" name="LIVE_HTTP_PASSWORD" type="password" autocomplete="off" placeholder="same as stage" />
+            </div>
+            <div class="field full">
+              <label for="LIVE_TEST_TEACHER_PATTERN">Test teacher name pattern</label>
+              <input id="LIVE_TEST_TEACHER_PATTERN" name="LIVE_TEST_TEACHER_PATTERN" placeholder="test" />
             </div>
             <div class="field full">
               <label for="STAGELEARN_ADMIN_LOGIN_URL">Login URL</label>
@@ -359,7 +445,7 @@
 
         <div class="actions">
           <button id="saveBtn" type="button">Save to .env</button>
-          <button id="runBtn" type="button">Run Subscription Flow</button>
+          <button id="runBtn" type="button">Create / Run Flow</button>
         </div>
         <div style="margin-top:10px;display:grid;grid-template-columns:1fr 1fr;gap:10px;">
           <button id="unlockBtn" type="button" style="padding:10px 12px;font-size:0.9rem;background:#334155;">Unlock if stuck</button>
@@ -377,25 +463,55 @@
 
   <script>
     const KEYS = [
+      'FLOW_TARGET', 'FLOW_ADMIN_BASE_URL', 'FLOW_DASHBOARD_URL', 'FLOW_FORCE_TEST_TEACHER',
       'FLOW_PHONE', 'FLOW_PACKAGE', 'FLOW_PACKAGE_ID', 'FLOW_SKIP_BUY',
       'FLOW_DO_BUY', 'FLOW_DO_BATCH', 'FLOW_DO_ASSIGN',
+      'FLOW_PASTED_PHONE', 'FLOW_AUTO_CHECK_BATCH_ASSIGN',
       'BUY_OFFLINE_USER_NAME', 'BUY_OFFLINE_USER_EMAIL', 'BUY_OFFLINE_LOCATION',
       'BUY_OFFLINE_REFERRED_BY', 'BUY_OFFLINE_STUDENT_NAME', 'BUY_OFFLINE_STUDENT_CLASS',
-      'BUY_OFFLINE_PACKAGE_FILTER', 'BUY_OFFLINE_AMOUNT', 'BUY_OFFLINE_AGENT_VALUE',
+      'BUY_OFFLINE_PACKAGE_FILTER', 'BUY_OFFLINE_AMOUNT', 'BUY_OFFLINE_AGENT_NAME', 'BUY_OFFLINE_AGENT_VALUE',
       'FLOW_START_DATE', 'FLOW_BATCH_REMARK', 'FLOW_TRACK_ID',
       'ASSIGN_TEACHER_DAY_INDEX', 'ASSIGN_TEACHER_TIME', 'ASSIGN_TEACHER_TIME_LABEL',
       'ASSIGN_TEACHER_FALLBACK_ID', 'ASSIGN_TEACHER_FALLBACK_NAME',
       'STAGELEARN_ADMIN_EMAIL', 'STAGELEARN_ADMIN_PASSWORD', 'STAGELEARN_ADMIN_LOGIN_URL',
+      'LIVE_ADMIN_EMAIL', 'LIVE_ADMIN_PASSWORD',
+      'LIVE_HTTP_USER', 'LIVE_HTTP_PASSWORD', 'LIVE_TEST_TEACHER_PATTERN',
       'FLOW_SUBSCRIPTIONS_URL', 'ASSIGN_TEACHER_BATCHES_URL', 'ASSIGN_TEACHER_AVAILABLE_URL',
       'SUB_FLOW_EMAIL_TO',
     ];
 
+    const TARGET_URLS = {
+      stage: {
+        FLOW_TARGET: 'stage',
+        FLOW_ADMIN_BASE_URL: 'https://stagelearn.classmonitor.com',
+        FLOW_DASHBOARD_URL: 'https://stagelearn.classmonitor.com/learn/admin/dashboard',
+        FLOW_FORCE_TEST_TEACHER: '0',
+        STAGELEARN_ADMIN_LOGIN_URL: 'https://stagelearn.classmonitor.com/learn/admin/login',
+        FLOW_SUBSCRIPTIONS_URL: 'https://stagelearn.classmonitor.com/learn/admin/live_class/subscriptions',
+        ASSIGN_TEACHER_BATCHES_URL: 'https://stagelearn.classmonitor.com/learn/admin/live_class/batches',
+        ASSIGN_TEACHER_AVAILABLE_URL: 'https://stagelearn.classmonitor.com/learn/admin/live_class/availableTeacher',
+      },
+      prod: {
+        FLOW_TARGET: 'prod',
+        FLOW_ADMIN_BASE_URL: 'https://classmonitor.com',
+        FLOW_DASHBOARD_URL: 'https://classmonitor.com/learn/admin/dashboard',
+        FLOW_FORCE_TEST_TEACHER: '1',
+        STAGELEARN_ADMIN_LOGIN_URL: 'https://classmonitor.com/learn/admin/login',
+        FLOW_SUBSCRIPTIONS_URL: 'https://classmonitor.com/learn/admin/live_class/subscriptions',
+        ASSIGN_TEACHER_BATCHES_URL: 'https://classmonitor.com/learn/admin/live_class/batches',
+        ASSIGN_TEACHER_AVAILABLE_URL: 'https://classmonitor.com/learn/admin/live_class/availableTeacher',
+      },
+    };
+
     const btn = document.getElementById('runBtn');
     const saveBtn = document.getElementById('saveBtn');
     const refreshPkgsBtn = document.getElementById('refreshPkgsBtn');
+    const refreshTeachersBtn = document.getElementById('refreshTeachersBtn');
     const unlockBtn = document.getElementById('unlockBtn');
     const healthBtn = document.getElementById('healthBtn');
     const genPhoneBtn = document.getElementById('genPhoneBtn');
+    const testTeacherSelect = document.getElementById('testTeacherSelect');
+    const testTeacherMeta = document.getElementById('testTeacherMeta');
     const tickBuy = document.getElementById('tickBuy');
     const tickBatch = document.getElementById('tickBatch');
     const tickAssign = document.getElementById('tickAssign');
@@ -433,6 +549,9 @@
       btn.disabled = uiBusy;
       saveBtn.disabled = uiBusy;
       if (refreshPkgsBtn) refreshPkgsBtn.disabled = uiBusy;
+      if (refreshTeachersBtn) refreshTeachersBtn.disabled = uiBusy;
+      document.getElementById('tabStage').disabled = uiBusy;
+      document.getElementById('tabProd').disabled = uiBusy;
     }
 
     function appendLog(line) {
@@ -529,12 +648,146 @@
       tickBatch.checked = cfg.FLOW_DO_BATCH !== '0';
       tickAssign.checked = cfg.FLOW_DO_ASSIGN !== '0';
       syncTicksToHidden();
+      syncTargetUi(cfg.FLOW_TARGET || 'stage');
     }
+
+    function currentTarget() {
+      const v = (document.getElementById('FLOW_TARGET').value || 'stage').toLowerCase();
+      return v === 'prod' || v === 'live' || v === 'production' ? 'prod' : 'stage';
+    }
+
+    function syncTargetUi(target) {
+      const t = target === 'prod' || target === 'live' || target === 'production' ? 'prod' : 'stage';
+      const urls = TARGET_URLS[t];
+      Object.keys(urls).forEach((k) => {
+        const el = document.getElementById(k);
+        if (el) el.value = urls[k];
+      });
+
+      // Live uses same admin id/password as stage (form + HTTP Basic fallback).
+      if (t === 'prod') {
+        const stageEmail = document.getElementById('STAGELEARN_ADMIN_EMAIL').value || '';
+        const stagePass = document.getElementById('STAGELEARN_ADMIN_PASSWORD').value || '';
+        const liveEmail = document.getElementById('LIVE_ADMIN_EMAIL');
+        const livePass = document.getElementById('LIVE_ADMIN_PASSWORD');
+        const httpUser = document.getElementById('LIVE_HTTP_USER');
+        const httpPass = document.getElementById('LIVE_HTTP_PASSWORD');
+        if (liveEmail && !liveEmail.value) liveEmail.value = stageEmail;
+        if (livePass && !livePass.value) livePass.value = stagePass;
+        if (httpUser && !httpUser.value) httpUser.value = stageEmail;
+        if (httpPass && !httpPass.value) httpPass.value = stagePass;
+      }
+
+      document.getElementById('tabStage').classList.toggle('active', t === 'stage');
+      document.getElementById('tabProd').classList.toggle('active', t === 'prod');
+
+      const banner = document.getElementById('envBanner');
+      const dash = document.getElementById('dashboardLink');
+      const note = document.getElementById('teacherModeNote');
+      banner.classList.toggle('prod', t === 'prod');
+      dash.href = urls.FLOW_DASHBOARD_URL;
+      dash.textContent = t === 'prod' ? 'Production admin dashboard' : 'Stage admin dashboard';
+      note.textContent =
+        t === 'prod'
+          ? ' · stage wala hi id/password · sirf ACTIVE Test teacher'
+          : ' · free teacher / fallback';
+      btn.textContent = t === 'prod' ? 'Create on Production' : 'Create / Run Flow';
+    }
+
+    function applyTarget(target, opts) {
+      syncTargetUi(target);
+      if (!opts || opts.reloadPackages !== false) {
+        const form = readForm();
+        loadPackages(form).catch(() => {});
+        loadTestTeachers(form).catch(() => {});
+      }
+      setStatus(
+        'idle',
+        target === 'prod'
+          ? 'Production · saare packages + ACTIVE Test teachers only. Pehle Refresh packages / Test teachers.'
+          : 'Stagelearn tab ready'
+      );
+    }
+
+    function renderTestTeachers(data, cfg) {
+      const list = data.activeTestTeachers || [];
+      testTeacherSelect.innerHTML = '';
+      if (!list.length) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = data.note || 'No ACTIVE Test teachers — Refresh Test teachers';
+        testTeacherSelect.appendChild(opt);
+        testTeacherMeta.textContent =
+          currentTarget() === 'prod'
+            ? 'Live pe 401 ho to Login/URLs mein LIVE_HTTP_USER + PASSWORD daalo'
+            : 'List empty';
+        return;
+      }
+      list.forEach((t) => {
+        const opt = document.createElement('option');
+        opt.value = String(t.id);
+        opt.textContent = `#${t.id} ${t.name}${t.email ? ' · ' + t.email : ''}`;
+        opt.dataset.name = t.name || '';
+        testTeacherSelect.appendChild(opt);
+      });
+      const wantId =
+        (cfg && cfg.ASSIGN_TEACHER_FALLBACK_ID) ||
+        document.getElementById('ASSIGN_TEACHER_FALLBACK_ID').value;
+      if (wantId && list.some((t) => String(t.id) === String(wantId))) {
+        testTeacherSelect.value = String(wantId);
+      }
+      const selected = list.find((t) => String(t.id) === String(testTeacherSelect.value)) || list[0];
+      document.getElementById('ASSIGN_TEACHER_FALLBACK_ID').value = selected.id;
+      document.getElementById('ASSIGN_TEACHER_FALLBACK_NAME').value = selected.name || '';
+      testTeacherMeta.textContent =
+        `${list.length} ACTIVE Test teacher(s)` +
+        (data.fetchedAt ? ` · synced ${new Date(data.fetchedAt).toLocaleString()}` : '') +
+        (data.adminBase ? ` · ${data.adminBase}` : '');
+    }
+
+    async function loadTestTeachers(cfg) {
+      const target = (cfg && cfg.FLOW_TARGET) || currentTarget();
+      const res = await fetch('/api/test-teachers?target=' + encodeURIComponent(target));
+      const data = await res.json();
+      renderTestTeachers(data, cfg || readForm());
+    }
+
+    document.getElementById('tabStage').addEventListener('click', () => {
+      if (uiBusy) return;
+      applyTarget('stage');
+    });
+    document.getElementById('tabProd').addEventListener('click', () => {
+      if (uiBusy) return;
+      applyTarget('prod');
+    });
 
     genPhoneBtn.addEventListener('click', () => {
       const tail = `${Date.now()}${Math.floor(Math.random() * 1000)}`.slice(-9);
       document.getElementById('FLOW_PHONE').value = `9${tail}`;
-      setStatus('idle', 'Naya phone field mein likh diya — Run pe yahi use hoga');
+      document.getElementById('FLOW_PASTED_PHONE').value = '0';
+      // Naya number tabhi payment/buy ON
+      tickBuy.checked = true;
+      tickBatch.checked = true;
+      tickAssign.checked = true;
+      syncTicksToHidden();
+      setStatus('idle', 'Naya phone — Payment + Batch + Assign');
+    });
+
+    // Manual / paste phone → payment OFF; check → batch → assign only
+    function markExistingPhoneMode() {
+      document.getElementById('FLOW_PASTED_PHONE').value = '1';
+      tickBuy.checked = false;
+      tickBatch.checked = true;
+      tickAssign.checked = true;
+      syncTicksToHidden();
+      setStatus(
+        'idle',
+        'Existing number — Payment skip · check → batch → teacher assign'
+      );
+    }
+    document.getElementById('FLOW_PHONE').addEventListener('input', markExistingPhoneMode);
+    document.getElementById('FLOW_PHONE').addEventListener('paste', () => {
+      setTimeout(markExistingPhoneMode, 0);
     });
 
     function fillTracks(pkg, preferredTrackId) {
@@ -623,7 +876,8 @@
     }
 
     async function loadPackages(cfg) {
-      const res = await fetch('/api/packages');
+      const target = (cfg && cfg.FLOW_TARGET) || currentTarget();
+      const res = await fetch('/api/packages?target=' + encodeURIComponent(target));
       const data = await res.json();
       renderPackageSelect(data, cfg || readForm());
     }
@@ -632,34 +886,87 @@
       const res = await fetch('/api/config');
       const data = await res.json();
       fillForm(data);
-      await loadPackages(data);
-      setStatus('idle', 'Ready. Package/track list se choose karke Run.');
+      await Promise.all([loadPackages(data), loadTestTeachers(data)]);
+      setStatus(
+        'idle',
+        currentTarget() === 'prod'
+          ? 'Production ready · packages + ACTIVE Test teachers. Create dabao.'
+          : 'Ready. Package/track list se choose karke Run.'
+      );
     }
 
     pkgSelect.addEventListener('change', () => applyPackageSelection());
     trackSelect.addEventListener('change', () => {
       document.getElementById('FLOW_TRACK_ID').value = trackSelect.value;
     });
+    testTeacherSelect.addEventListener('change', () => {
+      const opt = testTeacherSelect.selectedOptions[0];
+      if (!opt || !opt.value) return;
+      document.getElementById('ASSIGN_TEACHER_FALLBACK_ID').value = opt.value;
+      document.getElementById('ASSIGN_TEACHER_FALLBACK_NAME').value = opt.dataset.name || '';
+    });
 
     refreshPkgsBtn.addEventListener('click', async () => {
       refreshPkgsBtn.disabled = true;
-      setStatus('running', 'Refreshing packages + tracks from Stagelearn…');
+      const form = readForm();
+      const target = currentTarget();
+      setStatus(
+        'running',
+        target === 'prod'
+          ? 'Refreshing ALL packages from Production…'
+          : 'Refreshing packages + tracks from Stagelearn…'
+      );
       try {
-        const res = await fetch('/api/packages/refresh', { method: 'POST' });
+        const res = await fetch('/api/packages/refresh', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...form, target }),
+        });
         const data = await res.json();
         if (!res.ok || !data.ok) throw new Error(data.error || 'Refresh failed');
-        renderPackageSelect(data, readForm());
+        renderPackageSelect(data, form);
         setStatus(
           'ok',
-          `${data.packageCount || 0} packages loaded (1-1/group ${data.liveCount || 0}, kit ${data.kitCount || 0})`
+          `[${target}] ${data.packageCount || 0} packages loaded (1-1/group ${data.liveCount || 0}, kit ${data.kitCount || 0})`
         );
         appendLog(
-          `Packages refreshed: ${data.packageCount} total · 1-1/group ${data.liveCount} · kit ${data.kitCount}`
+          `Packages refreshed [${target} ${data.adminBase || ''}]: ${data.packageCount} total · 1-1/group ${data.liveCount} · kit ${data.kitCount}`
         );
       } catch (err) {
         setStatus('bad', String(err && err.message ? err.message : err));
       } finally {
         refreshPkgsBtn.disabled = false;
+      }
+    });
+
+    refreshTeachersBtn.addEventListener('click', async () => {
+      refreshTeachersBtn.disabled = true;
+      const form = readForm();
+      const target = currentTarget();
+      setStatus('running', `Refreshing ACTIVE Test teachers from ${target}…`);
+      try {
+        const res = await fetch('/api/test-teachers/refresh', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...form, target }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Teacher refresh failed');
+        renderTestTeachers(data, form);
+        setStatus(
+          'ok',
+          `[${target}] ${data.activeTestTeacherCount || 0} ACTIVE Test teachers`
+        );
+        appendLog(
+          `Test teachers [${target}]: active ${data.activeTestTeacherCount}/${data.testTeacherCount} (of ${data.teacherCount})`
+        );
+        (data.activeTestTeachers || []).slice(0, 12).forEach((t) => {
+          appendLog(`  #${t.id} ${t.name}`);
+        });
+      } catch (err) {
+        setStatus('bad', String(err && err.message ? err.message : err));
+      } finally {
+        refreshTeachersBtn.disabled = false;
       }
     });
 
