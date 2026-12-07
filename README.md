@@ -58,8 +58,30 @@ npm run test:ci          # demo specs, headless, one retry
 npm run report           # open the HTML report
 npm run test:portal      # existing portal specs, excluding @demo and @storefront
 npm run test:storefront  # daily classmonitor.com login + 2 kits + 2 live classes
+npm run storefront:button # one-button panel: site test + mail + Jenkins
 npm run test:all         # portal specs and demo specs
+npm run test:subscription-flow:headed   # Buy Offline → Create Batch → Assign Teacher
+npm run test:realign-teacher:headed     # Realign any batch to another free teacher
+
+# MySQL database testing (local portable or remote)
+npm run db:start         # start portable MySQL under %LOCALAPPDATA%\ClassMonitor-MySQL
+npm run db:setup         # create classmonitor_qa schema + seed
+npm run test:db          # SQL assertions (leads/orders/subscriptions/batches)
+npm run test:with-db     # demo specs + database specs together
+npm run db:stop          # stop portable MySQL
 ```
+
+## Realign teacher (editable batch)
+
+Change only `REALIGN_BATCH_ID` in `.env`, then run `npm run test:realign-teacher:headed`.  
+Auto: open batch → find another free teacher (skip conflicts) → realign.
+
+## Subscription flow (Buy → Batch → Teacher)
+
+Full Stagelearn offline path: create a subscription for any phone + package, create the live-class batch, then assign a free teacher. Edit knobs in `.env` (`FLOW_PHONE`, `FLOW_PACKAGE`, parent/student/payment fields, batch date, teacher preferences).
+
+Readable guide: **[docs/SUBSCRIPTION_FLOW.md](docs/SUBSCRIPTION_FLOW.md)**  
+Jenkins job + status email: **[docs/qa/JENKINS-SUBSCRIPTION-FLOW.md](docs/qa/JENKINS-SUBSCRIPTION-FLOW.md)** (`Jenkinsfile.subscription-flow`)
 
 `npm run test:ci` is headless because the npm script name is `test:ci`. Jenkins also sets `CI=true`.
 
@@ -101,8 +123,13 @@ Each run builds a new Indian mobile (`9` plus a time-based suffix) and an `examp
 
 No OTP. No buy flow. Visit + load check only. Screenshots attach to the report.
 
+### One button (recommended)
+
+Double-click `Start-Daily-Button.bat` (or run `npm run storefront:button`).  
+Browser opens → click **Run Daily Check** → site test + mail + Jenkins job.
+
 ```powershell
-npm run test:storefront
+npm run storefront:button
 ```
 
 **Separate Jenkins job** (not the teacher/demo pipeline):

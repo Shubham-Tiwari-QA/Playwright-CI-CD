@@ -1,0 +1,1066 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Subscription Flow Check</title>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --card: #152238;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --ok: #22c55e;
+      --bad: #ef4444;
+      --run: #f59e0b;
+      --btn: #0d9488;
+      --btn-hover: #0f766e;
+      --btn-disabled: #475569;
+      --line: #334155;
+      --input: #0b1220;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background:
+        radial-gradient(circle at top right, #115e59 0%, transparent 40%),
+        var(--bg);
+      color: var(--text);
+      padding: 24px 16px 40px;
+    }
+    .wrap {
+      width: min(760px, 100%);
+      margin: 0 auto;
+    }
+    .card {
+      background: color-mix(in srgb, var(--card) 94%, black);
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      padding: 28px 24px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+    }
+    h1 { margin: 0 0 6px; font-size: 1.5rem; text-align: center; }
+    .sub {
+      margin: 0 0 20px;
+      color: var(--muted);
+      line-height: 1.45;
+      font-size: 0.92rem;
+      text-align: center;
+    }
+    details.section {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      margin-bottom: 12px;
+      background: #0f1a2c;
+      overflow: hidden;
+    }
+    details.section > summary {
+      cursor: pointer;
+      padding: 12px 14px;
+      font-weight: 650;
+      list-style: none;
+      user-select: none;
+    }
+    details.section > summary::-webkit-details-marker { display: none; }
+    details.section > summary::after {
+      content: "▾";
+      float: right;
+      color: var(--muted);
+    }
+    details.section:not([open]) > summary::after { content: "▸"; }
+    .fields {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      padding: 0 14px 14px;
+    }
+    .field { display: flex; flex-direction: column; gap: 5px; text-align: left; }
+    .field.full { grid-column: 1 / -1; }
+    label {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--muted);
+    }
+    input, select {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--input);
+      color: var(--text);
+      padding: 10px 12px;
+      font-size: 0.95rem;
+    }
+    input:focus, select:focus {
+      outline: 2px solid #0d9488;
+      outline-offset: 1px;
+    }
+    .check {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 4px 0 0;
+      font-size: 0.92rem;
+    }
+    .check input { width: auto; }
+    .tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin: 0 0 14px;
+    }
+    .tab {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 12px 10px;
+      background: #0f1a2c;
+      color: var(--muted);
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .tab.active {
+      background: #115e59;
+      color: #ecfdf5;
+      border-color: #0d9488;
+    }
+    .env-banner {
+      margin: 0 0 14px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: #0b1220;
+      font-size: 0.88rem;
+      line-height: 1.45;
+      text-align: left;
+    }
+    .env-banner a { color: #5eead4; }
+    .env-banner.prod {
+      border-color: #b45309;
+      background: #1c1410;
+    }
+    .actions {
+      display: grid;
+      grid-template-columns: 1fr 1.4fr;
+      gap: 10px;
+      margin-top: 16px;
+    }
+    button {
+      border: 0;
+      border-radius: 14px;
+      padding: 16px 18px;
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: white;
+      cursor: pointer;
+    }
+    #saveBtn { background: #334155; }
+    #saveBtn:hover:not(:disabled) { background: #475569; }
+    #runBtn { background: var(--btn); }
+    #runBtn:hover:not(:disabled) { background: var(--btn-hover); }
+    button:disabled {
+      background: var(--btn-disabled) !important;
+      cursor: not-allowed;
+    }
+    .status {
+      margin-top: 18px;
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: #0b1220;
+      border: 1px solid var(--line);
+      text-align: left;
+      min-height: 72px;
+    }
+    .status .label {
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .status .value {
+      font-size: 1.02rem;
+      font-weight: 650;
+      word-break: break-word;
+    }
+    .status.idle .value { color: var(--muted); }
+    .status.running .value { color: var(--run); }
+    .status.ok .value { color: var(--ok); }
+    .status.bad .value { color: var(--bad); }
+    .log {
+      margin-top: 12px;
+      max-height: 240px;
+      overflow: auto;
+      text-align: left;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 0.8rem;
+      line-height: 1.4;
+      color: #cbd5e1;
+      white-space: pre-wrap;
+      background: #020617;
+      border-radius: 10px;
+      padding: 12px;
+      border: 1px solid #1e293b;
+    }
+    @media (max-width: 640px) {
+      .fields, .actions { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <main class="card">
+      <h1>Subscription Flow Check</h1>
+      <p class="sub">
+        Number daalo → check → batch (agar nahi) → teacher assign.
+        Payment/Buy default OFF — sirf naya number pe Generate + Subscription tick.
+      </p>
+
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab active" id="tabStage" data-target="stage">Stagelearn</button>
+        <button type="button" class="tab" id="tabProd" data-target="prod">Production (Live)</button>
+      </div>
+      <div id="envBanner" class="env-banner">
+        Stage ·
+        <a id="dashboardLink" href="https://stagelearn.classmonitor.com/learn/admin/dashboard" target="_blank" rel="noopener">Admin dashboard</a>
+        <span id="teacherModeNote"> · free teacher / fallback</span>
+      </div>
+
+      <form id="cfgForm">
+        <input type="hidden" id="FLOW_TARGET" name="FLOW_TARGET" value="stage" />
+        <input type="hidden" id="FLOW_ADMIN_BASE_URL" name="FLOW_ADMIN_BASE_URL" value="https://stagelearn.classmonitor.com" />
+        <input type="hidden" id="FLOW_DASHBOARD_URL" name="FLOW_DASHBOARD_URL" value="https://stagelearn.classmonitor.com/learn/admin/dashboard" />
+        <input type="hidden" id="FLOW_FORCE_TEST_TEACHER" name="FLOW_FORCE_TEST_TEACHER" value="0" />
+
+        <details class="section" open>
+          <summary>Kya banana hai? (tick karo)</summary>
+          <div class="fields">
+            <div class="field full">
+              <label class="check">
+                <input type="checkbox" id="tickBuy" />
+                Payment / Subscription (Buy Offline) — sirf naya number
+              </label>
+            </div>
+            <div class="field full">
+              <label class="check">
+                <input type="checkbox" id="tickBatch" checked />
+                Batch banao (Create Batch) — missing ho to
+              </label>
+            </div>
+            <div class="field full">
+              <label class="check">
+                <input type="checkbox" id="tickAssign" checked />
+                Teacher assign karo
+              </label>
+            </div>
+            <input type="hidden" id="FLOW_DO_BUY" name="FLOW_DO_BUY" value="0" />
+            <input type="hidden" id="FLOW_DO_BATCH" name="FLOW_DO_BATCH" value="1" />
+            <input type="hidden" id="FLOW_DO_ASSIGN" name="FLOW_DO_ASSIGN" value="1" />
+            <input type="hidden" id="FLOW_SKIP_BUY" name="FLOW_SKIP_BUY" value="1" />
+            <input type="hidden" id="FLOW_PASTED_PHONE" name="FLOW_PASTED_PHONE" value="0" />
+            <input type="hidden" id="FLOW_AUTO_CHECK_BATCH_ASSIGN" name="FLOW_AUTO_CHECK_BATCH_ASSIGN" value="1" />
+          </div>
+        </details>
+
+        <details class="section" open>
+          <summary>Phone / Package</summary>
+          <div class="fields">
+            <div class="field">
+              <label for="FLOW_PHONE">Phone</label>
+              <input id="FLOW_PHONE" name="FLOW_PHONE" placeholder="98xxxxxxxx" />
+            </div>
+            <div class="field" style="align-self:end;">
+              <button id="genPhoneBtn" type="button" style="padding:10px 12px;font-size:0.9rem;background:#334155;">Generate phone</button>
+            </div>
+            <div class="field full">
+              <label for="pkgSelect">Package list (1-1 + Kit + baaki sab)</label>
+              <select id="pkgSelect"></select>
+              <div id="pkgMeta" style="margin-top:6px;color:#94a3b8;font-size:0.82rem;text-align:left;"></div>
+            </div>
+            <div class="field full">
+              <label for="FLOW_TRACK_ID">Track</label>
+              <select id="trackSelect"></select>
+            </div>
+            <div class="field">
+              <label for="FLOW_PACKAGE">Package name (editable)</label>
+              <input id="FLOW_PACKAGE" name="FLOW_PACKAGE" />
+            </div>
+            <div class="field">
+              <label for="FLOW_PACKAGE_ID">Package ID (editable)</label>
+              <input id="FLOW_PACKAGE_ID" name="FLOW_PACKAGE_ID" />
+            </div>
+            <div class="field">
+              <label for="FLOW_TRACK_ID">Track ID (editable)</label>
+              <input id="FLOW_TRACK_ID" name="FLOW_TRACK_ID" />
+            </div>
+            <div class="field" style="align-self:end;">
+              <button id="refreshPkgsBtn" type="button" style="padding:10px 12px;font-size:0.9rem;background:#334155;">Refresh packages</button>
+            </div>
+          </div>
+        </details>
+
+        <details class="section" open>
+          <summary>Buy Offline form</summary>
+          <div class="fields">
+            <div class="field">
+              <label for="BUY_OFFLINE_USER_NAME">Parent name</label>
+              <input id="BUY_OFFLINE_USER_NAME" name="BUY_OFFLINE_USER_NAME" />
+            </div>
+            <div class="field">
+              <label for="BUY_OFFLINE_USER_EMAIL">Parent email</label>
+              <input id="BUY_OFFLINE_USER_EMAIL" name="BUY_OFFLINE_USER_EMAIL" />
+            </div>
+            <div class="field">
+              <label for="BUY_OFFLINE_LOCATION">Location</label>
+              <input id="BUY_OFFLINE_LOCATION" name="BUY_OFFLINE_LOCATION" />
+            </div>
+            <div class="field">
+              <label for="BUY_OFFLINE_REFERRED_BY">Referred by</label>
+              <input id="BUY_OFFLINE_REFERRED_BY" name="BUY_OFFLINE_REFERRED_BY" />
+            </div>
+            <div class="field">
+              <label for="BUY_OFFLINE_STUDENT_NAME">Student name</label>
+              <input id="BUY_OFFLINE_STUDENT_NAME" name="BUY_OFFLINE_STUDENT_NAME" />
+            </div>
+            <div class="field">
+              <label for="BUY_OFFLINE_STUDENT_CLASS">Student class</label>
+              <input id="BUY_OFFLINE_STUDENT_CLASS" name="BUY_OFFLINE_STUDENT_CLASS" />
+            </div>
+            <div class="field">
+              <label for="BUY_OFFLINE_PACKAGE_FILTER">Package filter tab</label>
+              <input id="BUY_OFFLINE_PACKAGE_FILTER" name="BUY_OFFLINE_PACKAGE_FILTER" />
+            </div>
+            <div class="field">
+              <label for="BUY_OFFLINE_AMOUNT">Amount</label>
+              <input id="BUY_OFFLINE_AMOUNT" name="BUY_OFFLINE_AMOUNT" />
+            </div>
+            <div class="field">
+              <label for="BUY_OFFLINE_AGENT_NAME">CRM Agent name</label>
+              <input id="BUY_OFFLINE_AGENT_NAME" name="BUY_OFFLINE_AGENT_NAME" placeholder="Shubham Tiwari" />
+            </div>
+            <div class="field">
+              <label for="BUY_OFFLINE_AGENT_VALUE">Agent value (id)</label>
+              <input id="BUY_OFFLINE_AGENT_VALUE" name="BUY_OFFLINE_AGENT_VALUE" />
+            </div>
+          </div>
+        </details>
+
+        <details class="section" open>
+          <summary>Batch + Teacher</summary>
+          <div class="fields">
+            <div class="field">
+              <label for="FLOW_START_DATE">Start date (YYYY-MM-DD)</label>
+              <input id="FLOW_START_DATE" name="FLOW_START_DATE" />
+            </div>
+            <div class="field">
+              <label for="FLOW_BATCH_REMARK">Batch remark</label>
+              <input id="FLOW_BATCH_REMARK" name="FLOW_BATCH_REMARK" />
+            </div>
+            <div class="field">
+              <label for="ASSIGN_TEACHER_DAY_INDEX">Prefer day (0=Mon … 6=Sun)</label>
+              <input id="ASSIGN_TEACHER_DAY_INDEX" name="ASSIGN_TEACHER_DAY_INDEX" />
+            </div>
+            <div class="field">
+              <label for="ASSIGN_TEACHER_TIME">Prefer time (24h)</label>
+              <input id="ASSIGN_TEACHER_TIME" name="ASSIGN_TEACHER_TIME" />
+            </div>
+            <div class="field">
+              <label for="ASSIGN_TEACHER_TIME_LABEL">Prefer time label</label>
+              <input id="ASSIGN_TEACHER_TIME_LABEL" name="ASSIGN_TEACHER_TIME_LABEL" />
+            </div>
+            <div class="field full" id="testTeacherSelectWrap">
+              <label for="testTeacherSelect">Active Test teachers (live / stage)</label>
+              <select id="testTeacherSelect"></select>
+              <div id="testTeacherMeta" style="margin-top:6px;color:#94a3b8;font-size:0.82rem;text-align:left;"></div>
+            </div>
+            <div class="field">
+              <label for="ASSIGN_TEACHER_FALLBACK_ID">Test teacher ID</label>
+              <input id="ASSIGN_TEACHER_FALLBACK_ID" name="ASSIGN_TEACHER_FALLBACK_ID" />
+            </div>
+            <div class="field">
+              <label for="ASSIGN_TEACHER_FALLBACK_NAME">Test teacher name</label>
+              <input id="ASSIGN_TEACHER_FALLBACK_NAME" name="ASSIGN_TEACHER_FALLBACK_NAME" />
+            </div>
+            <div class="field" style="align-self:end;">
+              <button id="refreshTeachersBtn" type="button" style="padding:10px 12px;font-size:0.9rem;background:#334155;">Refresh Test teachers</button>
+            </div>
+          </div>
+        </details>
+
+        <details class="section">
+          <summary>Login / URLs (advanced)</summary>
+          <div class="fields">
+            <div class="field">
+              <label for="STAGELEARN_ADMIN_EMAIL">Admin email (stage)</label>
+              <input id="STAGELEARN_ADMIN_EMAIL" name="STAGELEARN_ADMIN_EMAIL" />
+            </div>
+            <div class="field">
+              <label for="STAGELEARN_ADMIN_PASSWORD">Admin password (stage)</label>
+              <input id="STAGELEARN_ADMIN_PASSWORD" name="STAGELEARN_ADMIN_PASSWORD" type="password" />
+            </div>
+            <div class="field">
+              <label for="LIVE_ADMIN_EMAIL">Admin email (production)</label>
+              <input id="LIVE_ADMIN_EMAIL" name="LIVE_ADMIN_EMAIL" />
+            </div>
+            <div class="field">
+              <label for="LIVE_ADMIN_PASSWORD">Admin password (production)</label>
+              <input id="LIVE_ADMIN_PASSWORD" name="LIVE_ADMIN_PASSWORD" type="password" />
+            </div>
+            <div class="field">
+              <label for="LIVE_HTTP_USER">Live HTTP Basic user (blank = stage email)</label>
+              <input id="LIVE_HTTP_USER" name="LIVE_HTTP_USER" autocomplete="off" placeholder="same as stage" />
+            </div>
+            <div class="field">
+              <label for="LIVE_HTTP_PASSWORD">Live HTTP Basic password (blank = stage)</label>
+              <input id="LIVE_HTTP_PASSWORD" name="LIVE_HTTP_PASSWORD" type="password" autocomplete="off" placeholder="same as stage" />
+            </div>
+            <div class="field full">
+              <label for="LIVE_TEST_TEACHER_PATTERN">Test teacher name pattern</label>
+              <input id="LIVE_TEST_TEACHER_PATTERN" name="LIVE_TEST_TEACHER_PATTERN" placeholder="test" />
+            </div>
+            <div class="field full">
+              <label for="STAGELEARN_ADMIN_LOGIN_URL">Login URL</label>
+              <input id="STAGELEARN_ADMIN_LOGIN_URL" name="STAGELEARN_ADMIN_LOGIN_URL" />
+            </div>
+            <div class="field full">
+              <label for="FLOW_SUBSCRIPTIONS_URL">Subscriptions URL</label>
+              <input id="FLOW_SUBSCRIPTIONS_URL" name="FLOW_SUBSCRIPTIONS_URL" />
+            </div>
+            <div class="field full">
+              <label for="ASSIGN_TEACHER_BATCHES_URL">Batches URL</label>
+              <input id="ASSIGN_TEACHER_BATCHES_URL" name="ASSIGN_TEACHER_BATCHES_URL" />
+            </div>
+            <div class="field full">
+              <label for="ASSIGN_TEACHER_AVAILABLE_URL">Available Teachers URL</label>
+              <input id="ASSIGN_TEACHER_AVAILABLE_URL" name="ASSIGN_TEACHER_AVAILABLE_URL" />
+            </div>
+            <div class="field">
+              <label for="SUB_FLOW_EMAIL_TO">Report email To</label>
+              <input id="SUB_FLOW_EMAIL_TO" name="SUB_FLOW_EMAIL_TO" />
+            </div>
+          </div>
+        </details>
+
+        <div class="actions">
+          <button id="saveBtn" type="button">Save to .env</button>
+          <button id="runBtn" type="button">Create / Run Flow</button>
+        </div>
+        <div style="margin-top:10px;display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          <button id="unlockBtn" type="button" style="padding:10px 12px;font-size:0.9rem;background:#334155;">Unlock if stuck</button>
+          <button id="healthBtn" type="button" style="padding:10px 12px;font-size:0.9rem;background:#334155;">Check server</button>
+        </div>
+      </form>
+
+      <div id="status" class="status idle">
+        <div class="label">Status</div>
+        <div class="value" id="statusText">Loading config…</div>
+      </div>
+      <div id="log" class="log">Waiting…</div>
+    </main>
+  </div>
+
+  <script>
+    const KEYS = [
+      'FLOW_TARGET', 'FLOW_ADMIN_BASE_URL', 'FLOW_DASHBOARD_URL', 'FLOW_FORCE_TEST_TEACHER',
+      'FLOW_PHONE', 'FLOW_PACKAGE', 'FLOW_PACKAGE_ID', 'FLOW_SKIP_BUY',
+      'FLOW_DO_BUY', 'FLOW_DO_BATCH', 'FLOW_DO_ASSIGN',
+      'FLOW_PASTED_PHONE', 'FLOW_AUTO_CHECK_BATCH_ASSIGN',
+      'BUY_OFFLINE_USER_NAME', 'BUY_OFFLINE_USER_EMAIL', 'BUY_OFFLINE_LOCATION',
+      'BUY_OFFLINE_REFERRED_BY', 'BUY_OFFLINE_STUDENT_NAME', 'BUY_OFFLINE_STUDENT_CLASS',
+      'BUY_OFFLINE_PACKAGE_FILTER', 'BUY_OFFLINE_AMOUNT', 'BUY_OFFLINE_AGENT_NAME', 'BUY_OFFLINE_AGENT_VALUE',
+      'FLOW_START_DATE', 'FLOW_BATCH_REMARK', 'FLOW_TRACK_ID',
+      'ASSIGN_TEACHER_DAY_INDEX', 'ASSIGN_TEACHER_TIME', 'ASSIGN_TEACHER_TIME_LABEL',
+      'ASSIGN_TEACHER_FALLBACK_ID', 'ASSIGN_TEACHER_FALLBACK_NAME',
+      'STAGELEARN_ADMIN_EMAIL', 'STAGELEARN_ADMIN_PASSWORD', 'STAGELEARN_ADMIN_LOGIN_URL',
+      'LIVE_ADMIN_EMAIL', 'LIVE_ADMIN_PASSWORD',
+      'LIVE_HTTP_USER', 'LIVE_HTTP_PASSWORD', 'LIVE_TEST_TEACHER_PATTERN',
+      'FLOW_SUBSCRIPTIONS_URL', 'ASSIGN_TEACHER_BATCHES_URL', 'ASSIGN_TEACHER_AVAILABLE_URL',
+      'SUB_FLOW_EMAIL_TO',
+    ];
+
+    const TARGET_URLS = {
+      stage: {
+        FLOW_TARGET: 'stage',
+        FLOW_ADMIN_BASE_URL: 'https://stagelearn.classmonitor.com',
+        FLOW_DASHBOARD_URL: 'https://stagelearn.classmonitor.com/learn/admin/dashboard',
+        FLOW_FORCE_TEST_TEACHER: '0',
+        STAGELEARN_ADMIN_LOGIN_URL: 'https://stagelearn.classmonitor.com/learn/admin/login',
+        FLOW_SUBSCRIPTIONS_URL: 'https://stagelearn.classmonitor.com/learn/admin/live_class/subscriptions',
+        ASSIGN_TEACHER_BATCHES_URL: 'https://stagelearn.classmonitor.com/learn/admin/live_class/batches',
+        ASSIGN_TEACHER_AVAILABLE_URL: 'https://stagelearn.classmonitor.com/learn/admin/live_class/availableTeacher',
+      },
+      prod: {
+        FLOW_TARGET: 'prod',
+        FLOW_ADMIN_BASE_URL: 'https://classmonitor.com',
+        FLOW_DASHBOARD_URL: 'https://classmonitor.com/learn/admin/dashboard',
+        FLOW_FORCE_TEST_TEACHER: '1',
+        STAGELEARN_ADMIN_LOGIN_URL: 'https://classmonitor.com/learn/admin/login',
+        FLOW_SUBSCRIPTIONS_URL: 'https://classmonitor.com/learn/admin/live_class/subscriptions',
+        ASSIGN_TEACHER_BATCHES_URL: 'https://classmonitor.com/learn/admin/live_class/batches',
+        ASSIGN_TEACHER_AVAILABLE_URL: 'https://classmonitor.com/learn/admin/live_class/availableTeacher',
+      },
+    };
+
+    const btn = document.getElementById('runBtn');
+    const saveBtn = document.getElementById('saveBtn');
+    const refreshPkgsBtn = document.getElementById('refreshPkgsBtn');
+    const refreshTeachersBtn = document.getElementById('refreshTeachersBtn');
+    const unlockBtn = document.getElementById('unlockBtn');
+    const healthBtn = document.getElementById('healthBtn');
+    const genPhoneBtn = document.getElementById('genPhoneBtn');
+    const testTeacherSelect = document.getElementById('testTeacherSelect');
+    const testTeacherMeta = document.getElementById('testTeacherMeta');
+    const tickBuy = document.getElementById('tickBuy');
+    const tickBatch = document.getElementById('tickBatch');
+    const tickAssign = document.getElementById('tickAssign');
+    const statusEl = document.getElementById('status');
+    const statusText = document.getElementById('statusText');
+    const logEl = document.getElementById('log');
+    const pkgSelect = document.getElementById('pkgSelect');
+    const trackSelect = document.getElementById('trackSelect');
+    const pkgMeta = document.getElementById('pkgMeta');
+
+    function syncTicksToHidden() {
+      document.getElementById('FLOW_DO_BUY').value = tickBuy.checked ? '1' : '0';
+      document.getElementById('FLOW_DO_BATCH').value = tickBatch.checked ? '1' : '0';
+      document.getElementById('FLOW_DO_ASSIGN').value = tickAssign.checked ? '1' : '0';
+      document.getElementById('FLOW_SKIP_BUY').value = tickBuy.checked ? '0' : '1';
+    }
+
+    [tickBuy, tickBatch, tickAssign].forEach((el) => {
+      el.addEventListener('change', syncTicksToHidden);
+    });
+    syncTicksToHidden();
+
+    let withTracks = [];
+    let pollTimer = null;
+    let lastLogCount = 0;
+    let uiBusy = false;
+
+    function setStatus(kind, text) {
+      statusEl.className = 'status ' + kind;
+      statusText.textContent = text;
+    }
+
+    function setControlsBusy(busy) {
+      uiBusy = !!busy;
+      btn.disabled = uiBusy;
+      saveBtn.disabled = uiBusy;
+      if (refreshPkgsBtn) refreshPkgsBtn.disabled = uiBusy;
+      if (refreshTeachersBtn) refreshTeachersBtn.disabled = uiBusy;
+      document.getElementById('tabStage').disabled = uiBusy;
+      document.getElementById('tabProd').disabled = uiBusy;
+    }
+
+    function appendLog(line) {
+      if (logEl.textContent === 'Waiting…') logEl.textContent = '';
+      logEl.textContent += line + '\n';
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function renderLogs(logs) {
+      if (!Array.isArray(logs)) return;
+      if (logs.length < lastLogCount) {
+        logEl.textContent = logs.join('\n') + (logs.length ? '\n' : '');
+      } else {
+        for (let i = lastLogCount; i < logs.length; i += 1) appendLog(logs[i]);
+      }
+      lastLogCount = logs.length;
+    }
+
+    function applyFinishedResult(data) {
+      const result = data.result || {};
+      const phoneBit = (result.phone || data.phone) ? ` · ${result.phone || data.phone}` : '';
+      if (result.ok || data.phase === 'ok') {
+        setStatus(
+          'ok',
+          `Passed ${result.passed || 0}/${result.total || 0}${phoneBit}` +
+            (result.jenkinsStarted ? ' · Jenkins started' : '') +
+            (result.emailSent ? ' · Mail sent' : '')
+        );
+      } else {
+        setStatus('bad', result.error || data.error || 'Failed' + phoneBit);
+      }
+      setControlsBusy(false);
+    }
+
+    async function pollStatusOnce() {
+      const res = await fetch('/api/status', { cache: 'no-store' });
+      const data = await res.json();
+      renderLogs(data.logs || []);
+
+      if (data.running) {
+        setControlsBusy(true);
+        setStatus('running', data.phone
+          ? `Running… ${data.phone}`
+          : 'Running… headed subscription flow');
+        return true;
+      }
+
+      if (data.phase === 'ok' || data.phase === 'bad') {
+        applyFinishedResult(data);
+        return false;
+      }
+
+      setControlsBusy(false);
+      return false;
+    }
+
+    function stopPoll() {
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    }
+
+    function startPoll() {
+      stopPoll();
+      pollTimer = setInterval(async () => {
+        try {
+          const still = await pollStatusOnce();
+          if (!still) stopPoll();
+        } catch (_) {
+          setStatus('bad', 'Server not reachable — Start-Subscription-Flow-Button.bat chalao');
+          setControlsBusy(false);
+          stopPoll();
+        }
+      }, 1500);
+    }
+
+    function readForm() {
+      syncTicksToHidden();
+      const data = {};
+      KEYS.forEach((k) => {
+        const el = document.getElementById(k);
+        if (el) data[k] = el.value;
+      });
+      return data;
+    }
+
+    function fillForm(cfg) {
+      KEYS.forEach((k) => {
+        const el = document.getElementById(k);
+        if (el && cfg[k] != null) el.value = cfg[k];
+      });
+      tickBuy.checked = cfg.FLOW_DO_BUY !== '0' && cfg.FLOW_SKIP_BUY !== '1';
+      tickBatch.checked = cfg.FLOW_DO_BATCH !== '0';
+      tickAssign.checked = cfg.FLOW_DO_ASSIGN !== '0';
+      syncTicksToHidden();
+      syncTargetUi(cfg.FLOW_TARGET || 'stage');
+    }
+
+    function currentTarget() {
+      const v = (document.getElementById('FLOW_TARGET').value || 'stage').toLowerCase();
+      return v === 'prod' || v === 'live' || v === 'production' ? 'prod' : 'stage';
+    }
+
+    function syncTargetUi(target) {
+      const t = target === 'prod' || target === 'live' || target === 'production' ? 'prod' : 'stage';
+      const urls = TARGET_URLS[t];
+      Object.keys(urls).forEach((k) => {
+        const el = document.getElementById(k);
+        if (el) el.value = urls[k];
+      });
+
+      // Live uses same admin id/password as stage (form + HTTP Basic fallback).
+      if (t === 'prod') {
+        const stageEmail = document.getElementById('STAGELEARN_ADMIN_EMAIL').value || '';
+        const stagePass = document.getElementById('STAGELEARN_ADMIN_PASSWORD').value || '';
+        const liveEmail = document.getElementById('LIVE_ADMIN_EMAIL');
+        const livePass = document.getElementById('LIVE_ADMIN_PASSWORD');
+        const httpUser = document.getElementById('LIVE_HTTP_USER');
+        const httpPass = document.getElementById('LIVE_HTTP_PASSWORD');
+        if (liveEmail && !liveEmail.value) liveEmail.value = stageEmail;
+        if (livePass && !livePass.value) livePass.value = stagePass;
+        if (httpUser && !httpUser.value) httpUser.value = stageEmail;
+        if (httpPass && !httpPass.value) httpPass.value = stagePass;
+      }
+
+      document.getElementById('tabStage').classList.toggle('active', t === 'stage');
+      document.getElementById('tabProd').classList.toggle('active', t === 'prod');
+
+      const banner = document.getElementById('envBanner');
+      const dash = document.getElementById('dashboardLink');
+      const note = document.getElementById('teacherModeNote');
+      banner.classList.toggle('prod', t === 'prod');
+      dash.href = urls.FLOW_DASHBOARD_URL;
+      dash.textContent = t === 'prod' ? 'Production admin dashboard' : 'Stage admin dashboard';
+      note.textContent =
+        t === 'prod'
+          ? ' · stage wala hi id/password · sirf ACTIVE Test teacher'
+          : ' · free teacher / fallback';
+      btn.textContent = t === 'prod' ? 'Create on Production' : 'Create / Run Flow';
+    }
+
+    function applyTarget(target, opts) {
+      syncTargetUi(target);
+      if (!opts || opts.reloadPackages !== false) {
+        const form = readForm();
+        loadPackages(form).catch(() => {});
+        loadTestTeachers(form).catch(() => {});
+      }
+      setStatus(
+        'idle',
+        target === 'prod'
+          ? 'Production · saare packages + ACTIVE Test teachers only. Pehle Refresh packages / Test teachers.'
+          : 'Stagelearn tab ready'
+      );
+    }
+
+    function renderTestTeachers(data, cfg) {
+      const list = data.activeTestTeachers || [];
+      testTeacherSelect.innerHTML = '';
+      if (!list.length) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = data.note || 'No ACTIVE Test teachers — Refresh Test teachers';
+        testTeacherSelect.appendChild(opt);
+        testTeacherMeta.textContent =
+          currentTarget() === 'prod'
+            ? 'Live pe 401 ho to Login/URLs mein LIVE_HTTP_USER + PASSWORD daalo'
+            : 'List empty';
+        return;
+      }
+      list.forEach((t) => {
+        const opt = document.createElement('option');
+        opt.value = String(t.id);
+        opt.textContent = `#${t.id} ${t.name}${t.email ? ' · ' + t.email : ''}`;
+        opt.dataset.name = t.name || '';
+        testTeacherSelect.appendChild(opt);
+      });
+      const wantId =
+        (cfg && cfg.ASSIGN_TEACHER_FALLBACK_ID) ||
+        document.getElementById('ASSIGN_TEACHER_FALLBACK_ID').value;
+      if (wantId && list.some((t) => String(t.id) === String(wantId))) {
+        testTeacherSelect.value = String(wantId);
+      }
+      const selected = list.find((t) => String(t.id) === String(testTeacherSelect.value)) || list[0];
+      document.getElementById('ASSIGN_TEACHER_FALLBACK_ID').value = selected.id;
+      document.getElementById('ASSIGN_TEACHER_FALLBACK_NAME').value = selected.name || '';
+      testTeacherMeta.textContent =
+        `${list.length} ACTIVE Test teacher(s)` +
+        (data.fetchedAt ? ` · synced ${new Date(data.fetchedAt).toLocaleString()}` : '') +
+        (data.adminBase ? ` · ${data.adminBase}` : '');
+    }
+
+    async function loadTestTeachers(cfg) {
+      const target = (cfg && cfg.FLOW_TARGET) || currentTarget();
+      const res = await fetch('/api/test-teachers?target=' + encodeURIComponent(target));
+      const data = await res.json();
+      renderTestTeachers(data, cfg || readForm());
+    }
+
+    document.getElementById('tabStage').addEventListener('click', () => {
+      if (uiBusy) return;
+      applyTarget('stage');
+    });
+    document.getElementById('tabProd').addEventListener('click', () => {
+      if (uiBusy) return;
+      applyTarget('prod');
+    });
+
+    genPhoneBtn.addEventListener('click', () => {
+      const tail = `${Date.now()}${Math.floor(Math.random() * 1000)}`.slice(-9);
+      document.getElementById('FLOW_PHONE').value = `9${tail}`;
+      document.getElementById('FLOW_PASTED_PHONE').value = '0';
+      // Naya number tabhi payment/buy ON
+      tickBuy.checked = true;
+      tickBatch.checked = true;
+      tickAssign.checked = true;
+      syncTicksToHidden();
+      setStatus('idle', 'Naya phone — Payment + Batch + Assign');
+    });
+
+    // Manual / paste phone → payment OFF; check → batch → assign only
+    function markExistingPhoneMode() {
+      document.getElementById('FLOW_PASTED_PHONE').value = '1';
+      tickBuy.checked = false;
+      tickBatch.checked = true;
+      tickAssign.checked = true;
+      syncTicksToHidden();
+      setStatus(
+        'idle',
+        'Existing number — Payment skip · check → batch → teacher assign'
+      );
+    }
+    document.getElementById('FLOW_PHONE').addEventListener('input', markExistingPhoneMode);
+    document.getElementById('FLOW_PHONE').addEventListener('paste', () => {
+      setTimeout(markExistingPhoneMode, 0);
+    });
+
+    function fillTracks(pkg, preferredTrackId) {
+      trackSelect.innerHTML = '';
+      const tracks = (pkg && pkg.tracks) || [];
+      if (!tracks.length) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = 'No published tracks';
+        trackSelect.appendChild(opt);
+        document.getElementById('FLOW_TRACK_ID').value = '';
+        return;
+      }
+      tracks.forEach((t) => {
+        const opt = document.createElement('option');
+        opt.value = t.trackId;
+        opt.textContent = `${t.trackName} (#${t.trackId}, ${t.sessions} sess)`;
+        trackSelect.appendChild(opt);
+      });
+      if (preferredTrackId && tracks.some((t) => String(t.trackId) === String(preferredTrackId))) {
+        trackSelect.value = String(preferredTrackId);
+      }
+      document.getElementById('FLOW_TRACK_ID').value = trackSelect.value;
+    }
+
+    function applyPackageSelection(preferredTrackId) {
+      const idx = Number(pkgSelect.value);
+      const pkg = withTracks[idx];
+      if (!pkg) return;
+      document.getElementById('FLOW_PACKAGE').value = pkg.packageName || '';
+      document.getElementById('FLOW_PACKAGE_ID').value = pkg.packageId || '';
+      pkgMeta.textContent = `${pkg.trackCount} published track(s)` +
+        (pkg.packageId ? ` · package id ${pkg.packageId}` : ' · package id missing');
+      fillTracks(pkg, preferredTrackId);
+    }
+
+    function renderPackageSelect(data, cfg) {
+      // Prefer full list (1-1 + kit). Fallback to older cache shape.
+      withTracks = data.allPackages || data.withTracks || [];
+      pkgSelect.innerHTML = '';
+      if (!withTracks.length) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = 'No packages — Refresh packages';
+        pkgSelect.appendChild(opt);
+        pkgMeta.textContent = data.note || 'List empty';
+        return;
+      }
+
+      withTracks.forEach((p, i) => {
+        const opt = document.createElement('option');
+        opt.value = String(i);
+        const kind = p.kind || 'pkg';
+        const trackBit = p.trackCount
+          ? ` · ${p.trackCount} track${p.trackCount === 1 ? '' : 's'}`
+          : ' · no track';
+        opt.textContent = `[${kind}] ${p.packageName}${trackBit}`;
+        pkgSelect.appendChild(opt);
+      });
+
+      let selected = 0;
+      const wantName = (cfg && cfg.FLOW_PACKAGE) || '';
+      const wantId = (cfg && cfg.FLOW_PACKAGE_ID) || '';
+      const byId = withTracks.findIndex((p) => wantId && String(p.packageId) === String(wantId));
+      const byName = withTracks.findIndex(
+        (p) => wantName && p.packageName.toLowerCase() === wantName.toLowerCase()
+      );
+      if (byId >= 0) selected = byId;
+      else if (byName >= 0) selected = byName;
+      else {
+        const ps = withTracks.findIndex(
+          (p) => p.kind === '1-1' && /Public Speaking - 30/i.test(p.packageName)
+        );
+        if (ps >= 0) selected = ps;
+      }
+      pkgSelect.value = String(selected);
+      applyPackageSelection(cfg && cfg.FLOW_TRACK_ID);
+
+      const when = data.fetchedAt ? new Date(data.fetchedAt).toLocaleString() : '';
+      pkgMeta.textContent =
+        `${withTracks.length} packages` +
+        (data.liveCount != null ? ` · 1-1/group ${data.liveCount}` : '') +
+        (data.kitCount != null ? ` · kit ${data.kitCount}` : '') +
+        (data.publishedTrackCount ? ` · ${data.publishedTrackCount} tracks` : '') +
+        (when ? ` · synced ${when}` : '');
+    }
+
+    async function loadPackages(cfg) {
+      const target = (cfg && cfg.FLOW_TARGET) || currentTarget();
+      const res = await fetch('/api/packages?target=' + encodeURIComponent(target));
+      const data = await res.json();
+      renderPackageSelect(data, cfg || readForm());
+    }
+
+    async function loadConfig() {
+      const res = await fetch('/api/config');
+      const data = await res.json();
+      fillForm(data);
+      await Promise.all([loadPackages(data), loadTestTeachers(data)]);
+      setStatus(
+        'idle',
+        currentTarget() === 'prod'
+          ? 'Production ready · packages + ACTIVE Test teachers. Create dabao.'
+          : 'Ready. Package/track list se choose karke Run.'
+      );
+    }
+
+    pkgSelect.addEventListener('change', () => applyPackageSelection());
+    trackSelect.addEventListener('change', () => {
+      document.getElementById('FLOW_TRACK_ID').value = trackSelect.value;
+    });
+    testTeacherSelect.addEventListener('change', () => {
+      const opt = testTeacherSelect.selectedOptions[0];
+      if (!opt || !opt.value) return;
+      document.getElementById('ASSIGN_TEACHER_FALLBACK_ID').value = opt.value;
+      document.getElementById('ASSIGN_TEACHER_FALLBACK_NAME').value = opt.dataset.name || '';
+    });
+
+    refreshPkgsBtn.addEventListener('click', async () => {
+      refreshPkgsBtn.disabled = true;
+      const form = readForm();
+      const target = currentTarget();
+      setStatus(
+        'running',
+        target === 'prod'
+          ? 'Refreshing ALL packages from Production…'
+          : 'Refreshing packages + tracks from Stagelearn…'
+      );
+      try {
+        const res = await fetch('/api/packages/refresh', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...form, target }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Refresh failed');
+        renderPackageSelect(data, form);
+        setStatus(
+          'ok',
+          `[${target}] ${data.packageCount || 0} packages loaded (1-1/group ${data.liveCount || 0}, kit ${data.kitCount || 0})`
+        );
+        appendLog(
+          `Packages refreshed [${target} ${data.adminBase || ''}]: ${data.packageCount} total · 1-1/group ${data.liveCount} · kit ${data.kitCount}`
+        );
+      } catch (err) {
+        setStatus('bad', String(err && err.message ? err.message : err));
+      } finally {
+        refreshPkgsBtn.disabled = false;
+      }
+    });
+
+    refreshTeachersBtn.addEventListener('click', async () => {
+      refreshTeachersBtn.disabled = true;
+      const form = readForm();
+      const target = currentTarget();
+      setStatus('running', `Refreshing ACTIVE Test teachers from ${target}…`);
+      try {
+        const res = await fetch('/api/test-teachers/refresh', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...form, target }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Teacher refresh failed');
+        renderTestTeachers(data, form);
+        setStatus(
+          'ok',
+          `[${target}] ${data.activeTestTeacherCount || 0} ACTIVE Test teachers`
+        );
+        appendLog(
+          `Test teachers [${target}]: active ${data.activeTestTeacherCount}/${data.testTeacherCount} (of ${data.teacherCount})`
+        );
+        (data.activeTestTeachers || []).slice(0, 12).forEach((t) => {
+          appendLog(`  #${t.id} ${t.name}`);
+        });
+      } catch (err) {
+        setStatus('bad', String(err && err.message ? err.message : err));
+      } finally {
+        refreshTeachersBtn.disabled = false;
+      }
+    });
+
+    saveBtn.addEventListener('click', async () => {
+      saveBtn.disabled = true;
+      setStatus('running', 'Saving to .env…');
+      try {
+        const res = await fetch('/api/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(readForm()),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Save failed');
+        setStatus('ok', 'Saved to .env');
+        appendLog('Saved config at ' + new Date().toLocaleString());
+      } catch (err) {
+        setStatus('bad', String(err && err.message ? err.message : err));
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+
+    unlockBtn.addEventListener('click', async () => {
+      try {
+        await fetch('/api/reset', { method: 'POST' });
+        stopPoll();
+        setControlsBusy(false);
+        setStatus('idle', 'Unlocked. Ab Run dabao.');
+        appendLog('Unlocked at ' + new Date().toLocaleString());
+      } catch (err) {
+        setStatus('bad', String(err && err.message ? err.message : err));
+      }
+    });
+
+    healthBtn.addEventListener('click', async () => {
+      try {
+        const res = await fetch('/api/health', { cache: 'no-store' });
+        const data = await res.json();
+        setStatus(
+          data.ok ? 'ok' : 'bad',
+          data.ok
+            ? `Server OK on ${data.port}` + (data.running ? ' · job running' : ' · idle')
+            : 'Server unhealthy'
+        );
+      } catch (err) {
+        setStatus('bad', 'Server down — Start-Subscription-Flow-Button.bat chalao');
+      }
+    });
+
+    btn.addEventListener('click', async () => {
+      setControlsBusy(true);
+      setStatus('running', 'Starting…');
+      logEl.textContent = '';
+      lastLogCount = 0;
+      appendLog('Started at ' + new Date().toLocaleString());
+
+      try {
+        const res = await fetch('/api/run', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(readForm()),
+        });
+        const data = await res.json();
+        if (!res.ok || data.ok === false) {
+          throw new Error(data.error || 'Could not start');
+        }
+        if (data.alreadyRunning) {
+          appendLog('Already running — attaching to live status…');
+        } else {
+          appendLog('Job started — live status polling…');
+        }
+        renderLogs(data.logs || []);
+        startPoll();
+        await pollStatusOnce();
+      } catch (err) {
+        setStatus('bad', String(err && err.message ? err.message : err));
+        appendLog('ERROR: ' + String(err));
+        setControlsBusy(false);
+        stopPoll();
+      }
+    });
+
+    loadConfig()
+      .then(async () => {
+        try {
+          const still = await pollStatusOnce();
+          if (still) startPoll();
+          else if (!uiBusy) setStatus('idle', 'Ready. Package/track choose karke Run.');
+        } catch (_) {
+          setStatus('bad', 'Server not reachable — bat file se start karo');
+        }
+      })
+      .catch((err) => setStatus('bad', String(err)));
+  </script>
+</body>
+</html>

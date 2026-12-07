@@ -11,6 +11,11 @@ node_modules/
 /playwright-report-crm-order/
 /playwright-report-subscription-flow/
 /playwright-report-*.zip
+/scripts/subscription-flow/packages-with-tracks.json
+/scripts/subscription-flow/packages-with-tracks.stage.json
+/scripts/subscription-flow/packages-with-tracks.prod.json
+/scripts/subscription-flow/test-teachers.stage.json
+/scripts/subscription-flow/test-teachers.prod.json
 /blob-report/
 /playwright/.cache/
 /playwright/.auth/
@@ -26,6 +31,12 @@ jmeter.log
 
 # Local secrets. Copy .env.example to .env.
 .env
+
+# Local portable MySQL data / runtime (never commit)
+/tools/mysql/
+/sql/local-data/
+*.sql.gz
+*.sql.bak
 
 # CRM daily report runtime artifacts
 /logs/crm-daily-report/

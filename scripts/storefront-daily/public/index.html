@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ClassMonitor Daily Check</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --ok: #22c55e;
+      --bad: #ef4444;
+      --run: #f59e0b;
+      --btn: #2563eb;
+      --btn-hover: #1d4ed8;
+      --btn-disabled: #475569;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background:
+        radial-gradient(circle at top, #1e3a8a 0%, transparent 45%),
+        var(--bg);
+      color: var(--text);
+      padding: 24px;
+    }
+    .card {
+      width: min(520px, 100%);
+      background: color-mix(in srgb, var(--card) 92%, black);
+      border: 1px solid #334155;
+      border-radius: 20px;
+      padding: 32px 28px;
+      text-align: center;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 1.6rem;
+      font-weight: 700;
+    }
+    .sub {
+      margin: 0 0 28px;
+      color: var(--muted);
+      font-size: 0.95rem;
+      line-height: 1.45;
+    }
+    button {
+      width: 100%;
+      border: 0;
+      border-radius: 14px;
+      padding: 18px 20px;
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: white;
+      background: var(--btn);
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.05s ease;
+    }
+    button:hover:not(:disabled) { background: var(--btn-hover); }
+    button:active:not(:disabled) { transform: translateY(1px); }
+    button:disabled {
+      background: var(--btn-disabled);
+      cursor: not-allowed;
+    }
+    .status {
+      margin-top: 22px;
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: #0b1220;
+      border: 1px solid #334155;
+      text-align: left;
+      min-height: 72px;
+    }
+    .status .label {
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .status .value {
+      font-size: 1.05rem;
+      font-weight: 650;
+      word-break: break-word;
+    }
+    .status.idle .value { color: var(--muted); }
+    .status.running .value { color: var(--run); }
+    .status.ok .value { color: var(--ok); }
+    .status.bad .value { color: var(--bad); }
+    .log {
+      margin-top: 14px;
+      max-height: 220px;
+      overflow: auto;
+      text-align: left;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 0.8rem;
+      line-height: 1.4;
+      color: #cbd5e1;
+      white-space: pre-wrap;
+      background: #020617;
+      border-radius: 10px;
+      padding: 12px;
+      border: 1px solid #1e293b;
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>ClassMonitor Daily Check</h1>
+    <p class="sub">
+      Ek button. Site testing + report mail + Jenkins job — sab auto.
+    </p>
+    <button id="runBtn" type="button">Run Daily Check</button>
+    <div id="status" class="status idle">
+      <div class="label">Status</div>
+      <div class="value" id="statusText">Ready. Button dabao.</div>
+    </div>
+    <div id="log" class="log">Waiting…</div>
+  </main>
+  <script>
+    const btn = document.getElementById('runBtn');
+    const statusEl = document.getElementById('status');
+    const statusText = document.getElementById('statusText');
+    const logEl = document.getElementById('log');
+
+    function setStatus(kind, text) {
+      statusEl.className = 'status ' + kind;
+      statusText.textContent = text;
+    }
+
+    function appendLog(line) {
+      if (logEl.textContent === 'Waiting…') logEl.textContent = '';
+      logEl.textContent += line + '\n';
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      setStatus('running', 'Running… site test + mail + Jenkins');
+      logEl.textContent = '';
+      appendLog('Started at ' + new Date().toLocaleString());
+
+      try {
+        const res = await fetch('/api/run', { method: 'POST' });
+        const data = await res.json();
+        (data.logs || []).forEach(appendLog);
+
+        if (data.ok) {
+          setStatus(
+            'ok',
+            `Passed ${data.passed}/${data.total}` +
+              (data.jenkinsStarted ? ' · Jenkins started' : ' · Jenkins skip/fail') +
+              (data.emailSent ? ' · Mail sent' : '')
+          );
+        } else {
+          setStatus('bad', data.error || 'Failed');
+        }
+      } catch (err) {
+        setStatus('bad', String(err && err.message ? err.message : err));
+        appendLog('ERROR: ' + String(err));
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
