@@ -28,6 +28,10 @@
     "test:crm-order:headed": "node ./node_modules/@playwright/test/cli.js test tests/crm-order --project=chromium --headed",
     "crm-order:sheet": "node scripts/crm-order/build-verification-sheet.js",
     "crm-order:email": "node scripts/crm-order/send-report-email.js",
+    "crm-order:packages": "node scripts/crm-order/fetch-crm-packages.js",
+    "crm-order:button": "node scripts/crm-order/button-server.js",
+    "crm-order:button:install": "powershell -ExecutionPolicy Bypass -File scripts/setup-crm-order-button-task.ps1",
+    "crm-order:button:watch": "powershell -ExecutionPolicy Bypass -File scripts/crm-order/keep-button-alive.ps1",
     "browsers:install": "node scripts/playwright-safe.js install chromium"
   },
   "keywords": [],

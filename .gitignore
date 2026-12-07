@@ -4,10 +4,12 @@ node_modules/
 /test-results/
 /test-results-demo/
 /test-results-storefront/
+/test-results-crm-order/
 /playwright-report/
 /playwright-report-demo/
 /playwright-report-storefront/
 /playwright-report-crm-order/
+/playwright-report-subscription-flow/
 /playwright-report-*.zip
 /blob-report/
 /playwright/.cache/
@@ -27,6 +29,9 @@ jmeter.log
 
 # CRM daily report runtime artifacts
 /logs/crm-daily-report/
+/logs/crm-order-button/
+/logs/subscription-flow-button/
+/scripts/crm-order/crm-packages-cache.json
 /state/crm-daily-report/
 /artifacts/crm-daily-report/
 

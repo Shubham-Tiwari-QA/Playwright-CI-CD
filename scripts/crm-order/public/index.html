@@ -1,0 +1,852 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CRM → Stagelearn Order</title>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --card: #152238;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --ok: #22c55e;
+      --bad: #ef4444;
+      --run: #f59e0b;
+      --btn: #2563eb;
+      --btn-hover: #1d4ed8;
+      --btn-disabled: #475569;
+      --line: #334155;
+      --input: #0b1220;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background:
+        radial-gradient(circle at top left, #1e3a8a 0%, transparent 42%),
+        var(--bg);
+      color: var(--text);
+      padding: 24px 16px 40px;
+    }
+    .wrap { width: min(860px, 100%); margin: 0 auto; }
+    .card {
+      background: color-mix(in srgb, var(--card) 94%, black);
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      padding: 28px 24px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+    }
+    h1 { margin: 0 0 6px; font-size: 1.45rem; text-align: center; }
+    .sub {
+      margin: 0 0 18px;
+      color: var(--muted);
+      line-height: 1.45;
+      font-size: 0.92rem;
+      text-align: center;
+    }
+    .flow {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: center;
+      margin: 0 0 18px;
+    }
+    .chip {
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 0.78rem;
+      color: #bfdbfe;
+      background: #0f1a2c;
+    }
+    details.section {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      margin-bottom: 12px;
+      background: #0f1a2c;
+      overflow: hidden;
+    }
+    details.section > summary {
+      cursor: pointer;
+      padding: 12px 14px;
+      font-weight: 650;
+      list-style: none;
+      user-select: none;
+    }
+    details.section > summary::-webkit-details-marker { display: none; }
+    details.section > summary::after {
+      content: "▾";
+      float: right;
+      color: var(--muted);
+    }
+    details.section:not([open]) > summary::after { content: "▸"; }
+    .fields {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      padding: 0 14px 14px;
+    }
+    .field { display: flex; flex-direction: column; gap: 5px; text-align: left; }
+    .field.full { grid-column: 1 / -1; }
+    label {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--muted);
+    }
+    input, select {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--input);
+      color: var(--text);
+      padding: 10px 12px;
+      font-size: 0.95rem;
+    }
+    input:focus, select:focus {
+      outline: 2px solid #3b82f6;
+      outline-offset: 1px;
+    }
+    .meta {
+      margin-top: 6px;
+      color: #94a3b8;
+      font-size: 0.82rem;
+      text-align: left;
+    }
+    .check {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 4px 0 0;
+      font-size: 0.92rem;
+    }
+    .check input { width: auto; }
+    .actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1.4fr;
+      gap: 10px;
+      margin-top: 16px;
+    }
+    #mailBtn { background: #0f766e; }
+    #mailBtn:hover:not(:disabled) { background: #0d9488; }
+    button {
+      border: 0;
+      border-radius: 14px;
+      padding: 16px 18px;
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: white;
+      cursor: pointer;
+    }
+    .mini {
+      padding: 10px 12px !important;
+      font-size: 0.9rem !important;
+      background: #334155 !important;
+      border-radius: 10px !important;
+    }
+    #saveBtn { background: #334155; }
+    #saveBtn:hover:not(:disabled) { background: #475569; }
+    #runBtn { background: var(--btn); }
+    #runBtn:hover:not(:disabled) { background: var(--btn-hover); }
+    button:disabled {
+      background: var(--btn-disabled) !important;
+      cursor: not-allowed;
+    }
+    .status {
+      margin-top: 18px;
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: #0b1220;
+      border: 1px solid var(--line);
+      text-align: left;
+      min-height: 72px;
+    }
+    .status .label {
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .status .value {
+      font-size: 1.02rem;
+      font-weight: 650;
+      word-break: break-word;
+    }
+    .status.idle .value { color: var(--muted); }
+    .status.running .value { color: var(--run); }
+    .status.ok .value { color: var(--ok); }
+    .status.bad .value { color: var(--bad); }
+    .log {
+      margin-top: 12px;
+      max-height: 280px;
+      overflow: auto;
+      text-align: left;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 0.8rem;
+      line-height: 1.4;
+      color: #cbd5e1;
+      white-space: pre-wrap;
+      background: #020617;
+      border-radius: 10px;
+      padding: 12px;
+      border: 1px solid #1e293b;
+    }
+    .credit {
+      margin: 18px 0 0;
+      padding-top: 14px;
+      border-top: 1px solid var(--line);
+      text-align: center;
+      font-size: 0.82rem;
+      color: var(--muted);
+      letter-spacing: 0.02em;
+    }
+    .credit strong {
+      color: #93c5fd;
+      font-weight: 650;
+    }
+    @media (max-width: 720px) {
+      .fields, .actions { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <main class="card">
+      <h1>CRM → Stagelearn Order</h1>
+      <p class="sub">
+        Jab chaho chalao — schedule force nahi. <strong>Run Full Flow</strong> = CRM→Stagelearn + report mail.
+        Sirf last report bhejni ho to <strong>Send Mail Only</strong>.
+      </p>
+      <div class="flow">
+        <span class="chip">1. CRM login</span>
+        <span class="chip">2. Sale + packages</span>
+        <span class="chip">3. Shipping</span>
+        <span class="chip">4. Stagelearn order</span>
+        <span class="chip">5. Report mail</span>
+      </div>
+
+      <form id="cfgForm">
+        <details class="section" open>
+          <summary>Lead phone</summary>
+          <div class="fields">
+            <div class="field full">
+              <label for="DEVCRM_LEAD_PHONE">CRM lead phone (My Leads)</label>
+              <input id="DEVCRM_LEAD_PHONE" name="DEVCRM_LEAD_PHONE" placeholder="9185xxxxxxxx" />
+            </div>
+            <div class="field">
+              <label for="DEVCRM_LEAD_SEARCH">Lead search (optional)</label>
+              <input id="DEVCRM_LEAD_SEARCH" name="DEVCRM_LEAD_SEARCH" />
+            </div>
+            <div class="field">
+              <label for="STAGELEARN_ORDER_PHONE">Stagelearn order phone</label>
+              <input id="STAGELEARN_ORDER_PHONE" name="STAGELEARN_ORDER_PHONE" />
+            </div>
+            <div class="field full">
+              <label class="check">
+                <input type="checkbox" id="triggerJenkins" />
+                Also start Jenkins job after local run
+              </label>
+            </div>
+          </div>
+        </details>
+
+        <details class="section" open>
+          <summary>Packages (saari list CRM se)</summary>
+          <div class="fields">
+            <div class="field full">
+              <label for="pkg1Select">Package 1 (list)</label>
+              <select id="pkg1Select"></select>
+              <div id="pkg1Meta" class="meta"></div>
+            </div>
+            <div class="field">
+              <label for="DEVCRM_PKG1_VALUE">Package 1 value (editable)</label>
+              <input id="DEVCRM_PKG1_VALUE" name="DEVCRM_PKG1_VALUE" />
+            </div>
+            <div class="field">
+              <label for="DEVCRM_PKG1_QTY">Package 1 qty</label>
+              <input id="DEVCRM_PKG1_QTY" name="DEVCRM_PKG1_QTY" />
+            </div>
+            <div class="field">
+              <label for="DEVCRM_PKG1_PRICE">Package 1 price</label>
+              <input id="DEVCRM_PKG1_PRICE" name="DEVCRM_PKG1_PRICE" />
+            </div>
+            <div class="field full">
+              <label for="pkg2Select">Package 2 (list)</label>
+              <select id="pkg2Select"></select>
+              <div id="pkg2Meta" class="meta"></div>
+            </div>
+            <div class="field">
+              <label for="DEVCRM_PKG2_VALUE">Package 2 value (editable)</label>
+              <input id="DEVCRM_PKG2_VALUE" name="DEVCRM_PKG2_VALUE" />
+            </div>
+            <div class="field">
+              <label for="track2Select">Package 2 track (list)</label>
+              <select id="track2Select"></select>
+            </div>
+            <div class="field">
+              <label for="DEVCRM_PKG2_TRACK_VALUE">Track value (editable)</label>
+              <input id="DEVCRM_PKG2_TRACK_VALUE" name="DEVCRM_PKG2_TRACK_VALUE" />
+            </div>
+            <div class="field">
+              <label for="DEVCRM_PKG2_QTY">Package 2 qty</label>
+              <input id="DEVCRM_PKG2_QTY" name="DEVCRM_PKG2_QTY" />
+            </div>
+            <div class="field">
+              <label for="DEVCRM_PKG2_PRICE">Package 2 price</label>
+              <input id="DEVCRM_PKG2_PRICE" name="DEVCRM_PKG2_PRICE" />
+            </div>
+            <div class="field full" style="align-self:end;">
+              <button id="refreshPkgsBtn" type="button" class="mini">Refresh packages from CRM</button>
+            </div>
+          </div>
+        </details>
+
+        <details class="section" open>
+          <summary>Child / Parent</summary>
+          <div class="fields">
+            <div class="field">
+              <label for="DEVCRM_CHILD_NAME">Child name</label>
+              <input id="DEVCRM_CHILD_NAME" name="DEVCRM_CHILD_NAME" />
+            </div>
+            <div class="field">
+              <label for="DEVCRM_CHILD_AGE">Child age</label>
+              <input id="DEVCRM_CHILD_AGE" name="DEVCRM_CHILD_AGE" />
+            </div>
+            <div class="field full">
+              <label for="DEVCRM_PARENT_NAME">Parent name</label>
+              <input id="DEVCRM_PARENT_NAME" name="DEVCRM_PARENT_NAME" />
+            </div>
+          </div>
+        </details>
+
+        <details class="section" open>
+          <summary>Shipping (sab editable)</summary>
+          <div class="fields">
+            <div class="field">
+              <label for="DEVCRM_SHIP_NAME">Ship name</label>
+              <input id="DEVCRM_SHIP_NAME" name="DEVCRM_SHIP_NAME" />
+            </div>
+            <div class="field">
+              <label for="DEVCRM_SHIP_EMAIL">Ship email</label>
+              <input id="DEVCRM_SHIP_EMAIL" name="DEVCRM_SHIP_EMAIL" />
+            </div>
+            <div class="field">
+              <label for="DEVCRM_SHIP_STREET">Street</label>
+              <input id="DEVCRM_SHIP_STREET" name="DEVCRM_SHIP_STREET" />
+            </div>
+            <div class="field">
+              <label for="DEVCRM_SHIP_LOCALITY">Locality</label>
+              <input id="DEVCRM_SHIP_LOCALITY" name="DEVCRM_SHIP_LOCALITY" />
+            </div>
+            <div class="field">
+              <label for="DEVCRM_SHIP_COUNTRY_FIRST">Country first</label>
+              <input id="DEVCRM_SHIP_COUNTRY_FIRST" name="DEVCRM_SHIP_COUNTRY_FIRST" />
+            </div>
+            <div class="field">
+              <label for="DEVCRM_SHIP_COUNTRY">Country</label>
+              <input id="DEVCRM_SHIP_COUNTRY" name="DEVCRM_SHIP_COUNTRY" />
+            </div>
+            <div class="field">
+              <label for="DEVCRM_SHIP_STATE">State</label>
+              <input id="DEVCRM_SHIP_STATE" name="DEVCRM_SHIP_STATE" />
+            </div>
+            <div class="field">
+              <label for="DEVCRM_SHIP_CITY">City</label>
+              <input id="DEVCRM_SHIP_CITY" name="DEVCRM_SHIP_CITY" />
+            </div>
+            <div class="field">
+              <label for="DEVCRM_SHIP_PINCODE">Pincode</label>
+              <input id="DEVCRM_SHIP_PINCODE" name="DEVCRM_SHIP_PINCODE" />
+            </div>
+          </div>
+        </details>
+
+        <details class="section">
+          <summary>CRM login / URLs</summary>
+          <div class="fields">
+            <div class="field full">
+              <label for="DEVCRM_BASE_URL">DEVCRM base URL</label>
+              <input id="DEVCRM_BASE_URL" name="DEVCRM_BASE_URL" />
+            </div>
+            <div class="field">
+              <label for="DEVCRM_LOGIN_PATH">Login path</label>
+              <input id="DEVCRM_LOGIN_PATH" name="DEVCRM_LOGIN_PATH" />
+            </div>
+            <div class="field">
+              <label for="DEVCRM_LEADS_PATH">Leads path</label>
+              <input id="DEVCRM_LEADS_PATH" name="DEVCRM_LEADS_PATH" />
+            </div>
+            <div class="field">
+              <label for="DEVCRM_LOGIN_EMAIL">CRM email</label>
+              <input id="DEVCRM_LOGIN_EMAIL" name="DEVCRM_LOGIN_EMAIL" />
+            </div>
+            <div class="field">
+              <label for="DEVCRM_LOGIN_PASSWORD">CRM password</label>
+              <input id="DEVCRM_LOGIN_PASSWORD" name="DEVCRM_LOGIN_PASSWORD" type="password" />
+            </div>
+            <div class="field">
+              <label for="DEVCRM_BROWSER_CHANNEL">Browser channel</label>
+              <input id="DEVCRM_BROWSER_CHANNEL" name="DEVCRM_BROWSER_CHANNEL" />
+            </div>
+            <div class="field">
+              <label for="DEVCRM_ENTRY_MODE">Entry mode</label>
+              <input id="DEVCRM_ENTRY_MODE" name="DEVCRM_ENTRY_MODE" />
+            </div>
+            <div class="field">
+              <label for="DEVCRM_CALL_STATUS">Call status</label>
+              <input id="DEVCRM_CALL_STATUS" name="DEVCRM_CALL_STATUS" />
+            </div>
+            <div class="field">
+              <label for="DEVCRM_CREATE_ORDER_BUTTON">Create Order button text</label>
+              <input id="DEVCRM_CREATE_ORDER_BUTTON" name="DEVCRM_CREATE_ORDER_BUTTON" />
+            </div>
+          </div>
+        </details>
+
+        <details class="section">
+          <summary>Stagelearn Create Order</summary>
+          <div class="fields">
+            <div class="field full">
+              <label for="STAGELEARN_ADMIN_LOGIN_URL">Admin login URL</label>
+              <input id="STAGELEARN_ADMIN_LOGIN_URL" name="STAGELEARN_ADMIN_LOGIN_URL" />
+            </div>
+            <div class="field">
+              <label for="STAGELEARN_ADMIN_EMAIL">Admin email</label>
+              <input id="STAGELEARN_ADMIN_EMAIL" name="STAGELEARN_ADMIN_EMAIL" />
+            </div>
+            <div class="field">
+              <label for="STAGELEARN_ADMIN_PASSWORD">Admin password</label>
+              <input id="STAGELEARN_ADMIN_PASSWORD" name="STAGELEARN_ADMIN_PASSWORD" type="password" />
+            </div>
+            <div class="field">
+              <label for="STAGELEARN_PACKAGES_BUTTON">Packages button</label>
+              <input id="STAGELEARN_PACKAGES_BUTTON" name="STAGELEARN_PACKAGES_BUTTON" />
+            </div>
+            <div class="field">
+              <label for="STAGELEARN_CREATE_ORDER_TEXT">Create Order text</label>
+              <input id="STAGELEARN_CREATE_ORDER_TEXT" name="STAGELEARN_CREATE_ORDER_TEXT" />
+            </div>
+            <div class="field">
+              <label for="STAGELEARN_CONFIRM_BUTTON">Confirm button</label>
+              <input id="STAGELEARN_CONFIRM_BUTTON" name="STAGELEARN_CONFIRM_BUTTON" />
+            </div>
+            <div class="field">
+              <label for="STAGELEARN_SYNC_TIMEOUT_MS">Sync timeout ms</label>
+              <input id="STAGELEARN_SYNC_TIMEOUT_MS" name="STAGELEARN_SYNC_TIMEOUT_MS" />
+            </div>
+            <div class="field">
+              <label for="STAGELEARN_POLL_MS">Poll ms</label>
+              <input id="STAGELEARN_POLL_MS" name="STAGELEARN_POLL_MS" />
+            </div>
+            <div class="field full">
+              <label for="CRM_ORDER_EMAIL_TO">Report email To</label>
+              <input id="CRM_ORDER_EMAIL_TO" name="CRM_ORDER_EMAIL_TO" />
+            </div>
+            <input type="hidden" id="EMAIL_TO" name="EMAIL_TO" />
+          </div>
+        </details>
+
+        <div class="actions">
+          <button id="saveBtn" type="button">Save to .env</button>
+          <button id="mailBtn" type="button">Send Mail Only</button>
+          <button id="runBtn" type="button">Run Full Flow</button>
+        </div>
+        <div style="margin-top:10px;display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          <button id="unlockBtn" type="button" class="mini">Unlock if stuck</button>
+          <button id="healthBtn" type="button" class="mini">Check server</button>
+        </div>
+      </form>
+
+      <div id="status" class="status idle">
+        <div class="label">Status</div>
+        <div class="value" id="statusText">Loading…</div>
+      </div>
+      <div id="log" class="log">Waiting…</div>
+      <p class="credit">Made by <strong>Shubham Tiwari</strong> · Automation Engineer</p>
+    </main>
+  </div>
+
+  <script>
+    const KEYS = [
+      'DEVCRM_BASE_URL', 'DEVCRM_LOGIN_PATH', 'DEVCRM_LEADS_PATH',
+      'DEVCRM_LOGIN_EMAIL', 'DEVCRM_LOGIN_PASSWORD', 'DEVCRM_BROWSER_CHANNEL',
+      'DEVCRM_LEAD_PHONE', 'DEVCRM_LEAD_SEARCH', 'DEVCRM_ENTRY_MODE',
+      'DEVCRM_CALL_STATUS', 'DEVCRM_CREATE_ORDER_BUTTON',
+      'DEVCRM_PKG1_VALUE', 'DEVCRM_PKG1_QTY', 'DEVCRM_PKG1_PRICE',
+      'DEVCRM_PKG2_VALUE', 'DEVCRM_PKG2_TRACK_VALUE', 'DEVCRM_PKG2_QTY', 'DEVCRM_PKG2_PRICE',
+      'DEVCRM_CHILD_NAME', 'DEVCRM_CHILD_AGE', 'DEVCRM_PARENT_NAME',
+      'DEVCRM_SHIP_NAME', 'DEVCRM_SHIP_EMAIL', 'DEVCRM_SHIP_STREET', 'DEVCRM_SHIP_LOCALITY',
+      'DEVCRM_SHIP_COUNTRY_FIRST', 'DEVCRM_SHIP_COUNTRY', 'DEVCRM_SHIP_STATE',
+      'DEVCRM_SHIP_CITY', 'DEVCRM_SHIP_PINCODE',
+      'STAGELEARN_ADMIN_LOGIN_URL', 'STAGELEARN_ADMIN_EMAIL', 'STAGELEARN_ADMIN_PASSWORD',
+      'STAGELEARN_ORDER_PHONE', 'STAGELEARN_PACKAGES_BUTTON', 'STAGELEARN_CREATE_ORDER_TEXT',
+      'STAGELEARN_CONFIRM_BUTTON', 'STAGELEARN_SYNC_TIMEOUT_MS', 'STAGELEARN_POLL_MS',
+      'CRM_ORDER_EMAIL_TO', 'EMAIL_TO',
+    ];
+
+    const btn = document.getElementById('runBtn');
+    const mailBtn = document.getElementById('mailBtn');
+    const saveBtn = document.getElementById('saveBtn');
+    const unlockBtn = document.getElementById('unlockBtn');
+    const healthBtn = document.getElementById('healthBtn');
+    const refreshPkgsBtn = document.getElementById('refreshPkgsBtn');
+    const statusEl = document.getElementById('status');
+    const statusText = document.getElementById('statusText');
+    const logEl = document.getElementById('log');
+    const triggerJenkins = document.getElementById('triggerJenkins');
+    const pkg1Select = document.getElementById('pkg1Select');
+    const pkg2Select = document.getElementById('pkg2Select');
+    const track2Select = document.getElementById('track2Select');
+    const pkg1Meta = document.getElementById('pkg1Meta');
+    const pkg2Meta = document.getElementById('pkg2Meta');
+
+    let packages = [];
+    let pollTimer = null;
+    let lastLogCount = 0;
+    let uiBusy = false;
+
+    function setStatus(kind, text) {
+      statusEl.className = 'status ' + kind;
+      statusText.textContent = text;
+    }
+
+    function setControlsBusy(busy) {
+      uiBusy = !!busy;
+      btn.disabled = uiBusy;
+      mailBtn.disabled = uiBusy;
+      saveBtn.disabled = uiBusy;
+      refreshPkgsBtn.disabled = uiBusy;
+    }
+
+    function appendLog(line) {
+      if (logEl.textContent === 'Waiting…') logEl.textContent = '';
+      logEl.textContent += line + '\n';
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function renderLogs(logs) {
+      if (!Array.isArray(logs)) return;
+      if (logs.length < lastLogCount) {
+        logEl.textContent = logs.join('\n') + (logs.length ? '\n' : '');
+      } else {
+        for (let i = lastLogCount; i < logs.length; i += 1) appendLog(logs[i]);
+      }
+      lastLogCount = logs.length;
+    }
+
+    function applyFinishedResult(data) {
+      const result = data.result || {};
+      const phoneBit = (result.phone || data.phone) ? ` · ${result.phone || data.phone}` : '';
+      if (result.ok || data.phase === 'ok') {
+        if (result.mailOnly) {
+          setStatus('ok', `Mail sent${phoneBit}`);
+        } else {
+          setStatus(
+            'ok',
+            `Passed ${result.passed || 0}/${result.total || 0}${phoneBit}` +
+              (result.emailSent ? ' · Mail sent' : '') +
+              (result.jenkinsStarted ? ' · Jenkins started' : '')
+          );
+        }
+      } else {
+        setStatus('bad', result.error || data.error || 'Failed' + phoneBit);
+      }
+      setControlsBusy(false);
+    }
+
+    async function startApiJob(apiPath, startLabel) {
+      setControlsBusy(true);
+      setStatus('running', startLabel);
+      logEl.textContent = '';
+      lastLogCount = 0;
+      appendLog('Started at ' + new Date().toLocaleString());
+      try {
+        const res = await fetch(apiPath, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(readForm()),
+        });
+        const data = await res.json();
+        if (!res.ok || data.ok === false) {
+          throw new Error(data.error || 'Could not start');
+        }
+        appendLog(data.alreadyRunning
+          ? 'Already running — attaching…'
+          : 'Job started — live status polling…');
+        renderLogs(data.logs || []);
+        startPoll();
+        await pollStatusOnce();
+      } catch (err) {
+        setStatus('bad', String(err && err.message ? err.message : err));
+        appendLog('ERROR: ' + String(err));
+        setControlsBusy(false);
+        stopPoll();
+      }
+    }
+
+    async function pollStatusOnce() {
+      const res = await fetch('/api/status', { cache: 'no-store' });
+      const data = await res.json();
+      renderLogs(data.logs || []);
+      if (data.running) {
+        setControlsBusy(true);
+        setStatus('running', data.phone ? `Running full flow… ${data.phone}` : 'Running full flow…');
+        return true;
+      }
+      if (data.phase === 'ok' || data.phase === 'bad') {
+        applyFinishedResult(data);
+        return false;
+      }
+      setControlsBusy(false);
+      return false;
+    }
+
+    function stopPoll() {
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    }
+
+    function startPoll() {
+      stopPoll();
+      pollTimer = setInterval(async () => {
+        try {
+          const still = await pollStatusOnce();
+          if (!still) stopPoll();
+        } catch (_) {
+          setStatus('bad', 'Server not reachable — Start-CRM-Order-Button.bat chalao');
+          setControlsBusy(false);
+          stopPoll();
+        }
+      }, 1500);
+    }
+
+    function readForm() {
+      const data = {};
+      KEYS.forEach((k) => {
+        const el = document.getElementById(k);
+        if (el) data[k] = el.value;
+      });
+      if (!data.STAGELEARN_ORDER_PHONE) data.STAGELEARN_ORDER_PHONE = data.DEVCRM_LEAD_PHONE;
+      data.EMAIL_TO = data.CRM_ORDER_EMAIL_TO || data.EMAIL_TO;
+      data.triggerJenkins = triggerJenkins.checked ? '1' : '0';
+      return data;
+    }
+
+    function fillForm(cfg) {
+      KEYS.forEach((k) => {
+        const el = document.getElementById(k);
+        if (el && cfg[k] != null) el.value = cfg[k];
+      });
+      if (!document.getElementById('CRM_ORDER_EMAIL_TO').value && cfg.EMAIL_TO) {
+        document.getElementById('CRM_ORDER_EMAIL_TO').value = cfg.EMAIL_TO;
+      }
+    }
+
+    function findPkg(value) {
+      return packages.find((p) => String(p.value) === String(value));
+    }
+
+    function fillTracks(pkg, preferred) {
+      track2Select.innerHTML = '';
+      const tracks = (pkg && pkg.tracks) || [];
+      if (!tracks.length) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = pkg
+          ? 'No tracks for this package (value manually edit karo)'
+          : 'Pehle package choose / Refresh packages';
+        track2Select.appendChild(opt);
+        return;
+      }
+      tracks.forEach((t) => {
+        const opt = document.createElement('option');
+        opt.value = t.value;
+        opt.textContent = `${t.text} (#${t.value})`;
+        track2Select.appendChild(opt);
+      });
+      if (preferred && tracks.some((t) => String(t.value) === String(preferred))) {
+        track2Select.value = String(preferred);
+      }
+      document.getElementById('DEVCRM_PKG2_TRACK_VALUE').value = track2Select.value;
+    }
+
+    function fillPackageSelect(selectEl, preferred, allowBlank) {
+      selectEl.innerHTML = '';
+      if (allowBlank) {
+        const blank = document.createElement('option');
+        blank.value = '';
+        blank.textContent = '(auto / first package)';
+        selectEl.appendChild(blank);
+      }
+      if (!packages.length) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = 'No packages — Refresh packages from CRM';
+        selectEl.appendChild(opt);
+        return;
+      }
+      packages.forEach((p) => {
+        const opt = document.createElement('option');
+        opt.value = p.value;
+        const trackBit = p.tracks && p.tracks.length ? ` · ${p.tracks.length} tracks` : '';
+        opt.textContent = `${p.text} (#${p.value})${trackBit}`;
+        selectEl.appendChild(opt);
+      });
+      if (preferred && packages.some((p) => String(p.value) === String(preferred))) {
+        selectEl.value = String(preferred);
+      }
+    }
+
+    function renderPackages(data, cfg) {
+      packages = data.packages || [];
+      fillPackageSelect(pkg1Select, cfg && cfg.DEVCRM_PKG1_VALUE, true);
+      fillPackageSelect(pkg2Select, cfg && cfg.DEVCRM_PKG2_VALUE, false);
+
+      const pkg1 = findPkg(document.getElementById('DEVCRM_PKG1_VALUE').value || pkg1Select.value);
+      const pkg2 = findPkg(document.getElementById('DEVCRM_PKG2_VALUE').value || pkg2Select.value);
+
+      if (pkg2Select.value) {
+        document.getElementById('DEVCRM_PKG2_VALUE').value = pkg2Select.value;
+      }
+      fillTracks(pkg2, cfg && cfg.DEVCRM_PKG2_TRACK_VALUE);
+
+      const when = data.fetchedAt ? new Date(data.fetchedAt).toLocaleString() : '';
+      const note =
+        `${packages.length} packages` +
+        (data.withTracksCount != null ? ` · ${data.withTracksCount} with tracks` : '') +
+        (when ? ` · synced ${when}` : '') +
+        (data.note ? ` · ${data.note}` : '');
+      pkg1Meta.textContent = pkg1 ? `Selected: ${pkg1.text}` : note;
+      pkg2Meta.textContent = note;
+    }
+
+    async function loadPackages(cfg) {
+      const res = await fetch('/api/packages');
+      const data = await res.json();
+      renderPackages(data, cfg || readForm());
+    }
+
+    pkg1Select.addEventListener('change', () => {
+      document.getElementById('DEVCRM_PKG1_VALUE').value = pkg1Select.value;
+      const pkg = findPkg(pkg1Select.value);
+      pkg1Meta.textContent = pkg ? `Selected: ${pkg.text}` : '';
+    });
+
+    pkg2Select.addEventListener('change', () => {
+      document.getElementById('DEVCRM_PKG2_VALUE').value = pkg2Select.value;
+      const pkg = findPkg(pkg2Select.value);
+      fillTracks(pkg, '');
+      pkg2Meta.textContent = pkg
+        ? `${pkg.text} · ${(pkg.tracks || []).length} tracks`
+        : '';
+    });
+
+    track2Select.addEventListener('change', () => {
+      document.getElementById('DEVCRM_PKG2_TRACK_VALUE').value = track2Select.value;
+    });
+
+    refreshPkgsBtn.addEventListener('click', async () => {
+      refreshPkgsBtn.disabled = true;
+      setStatus('running', 'CRM se saari packages load ho rahi hain… (1–2 min)');
+      appendLog('Refreshing packages from DEVCRM…');
+      try {
+        const res = await fetch('/api/packages/refresh', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(readForm()),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Refresh failed');
+        renderPackages(data, readForm());
+        setStatus('ok', `${data.packageCount || 0} packages loaded from CRM`);
+        appendLog(`Packages refreshed: ${data.packageCount} (tracks on ${data.withTracksCount})`);
+      } catch (err) {
+        setStatus('bad', String(err && err.message ? err.message : err));
+        appendLog('ERROR: ' + String(err && err.message ? err.message : err));
+      } finally {
+        refreshPkgsBtn.disabled = false;
+      }
+    });
+
+    async function loadConfig() {
+      const res = await fetch('/api/config');
+      const data = await res.json();
+      fillForm(data);
+      await loadPackages(data);
+      setStatus('idle', 'Ready. Package choose karke Run Full Flow dabao.');
+    }
+
+    saveBtn.addEventListener('click', async () => {
+      saveBtn.disabled = true;
+      setStatus('running', 'Saving to .env…');
+      try {
+        const res = await fetch('/api/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(readForm()),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Save failed');
+        setStatus('ok', 'Saved to .env');
+        appendLog('Saved config at ' + new Date().toLocaleString());
+      } catch (err) {
+        setStatus('bad', String(err && err.message ? err.message : err));
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+
+    unlockBtn.addEventListener('click', async () => {
+      try {
+        await fetch('/api/reset', { method: 'POST' });
+        stopPoll();
+        setControlsBusy(false);
+        setStatus('idle', 'Unlocked. Ab Run Full Flow dabao.');
+        appendLog('Unlocked at ' + new Date().toLocaleString());
+      } catch (err) {
+        setStatus('bad', String(err && err.message ? err.message : err));
+      }
+    });
+
+    healthBtn.addEventListener('click', async () => {
+      try {
+        const res = await fetch('/api/health', { cache: 'no-store' });
+        const data = await res.json();
+        setStatus(
+          data.ok ? 'ok' : 'bad',
+          data.ok
+            ? `Server OK on ${data.port}` + (data.running ? ' · job running' : ' · idle')
+            : 'Server unhealthy'
+        );
+      } catch (err) {
+        setStatus('bad', 'Server down — Start-CRM-Order-Button.bat chalao');
+      }
+    });
+
+    mailBtn.addEventListener('click', () => {
+      startApiJob('/api/mail', 'Sending mail only…');
+    });
+
+    btn.addEventListener('click', () => {
+      startApiJob('/api/run', 'Starting full flow…');
+    });
+
+    loadConfig()
+      .then(async () => {
+        try {
+          const still = await pollStatusOnce();
+          if (still) startPoll();
+          else if (!uiBusy) setStatus('idle', 'Ready. Refresh packages → choose → Run Full Flow.');
+        } catch (_) {
+          setStatus('bad', 'Server not reachable — bat file se start karo');
+        }
+      })
+      .catch((err) => setStatus('bad', String(err)));
+  </script>
+</body>
+</html>
