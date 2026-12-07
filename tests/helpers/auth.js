@@ -192,10 +192,36 @@ async function submitOtp(page, otp) {
     .click();
 }
 
-async function loginAsAuthorizedTeacher(page) {
+function resolveTeacherCredentials(overrides = {}) {
+  const phone = String(
+    overrides.phone ||
+      process.env.TEACHER_PHONE ||
+      process.env.SESSION_FLOW_TEACHER_PHONE ||
+      AUTHORIZED_PHONE
+  ).trim();
+  const otp = String(
+    overrides.otp ||
+      process.env.TEACHER_OTP ||
+      process.env.SESSION_FLOW_TEACHER_OTP ||
+      AUTHORIZED_OTP
+  ).trim();
+
+  if (!phone) {
+    throw new Error('Teacher phone is missing. Set TEACHER_PHONE in .env.');
+  }
+  if (!otp) {
+    throw new Error('Teacher OTP is missing. Set TEACHER_OTP in .env.');
+  }
+
+  return { phone, otp };
+}
+
+async function loginAsTeacher(page, overrides = {}) {
+  const { phone, otp } = resolveTeacherCredentials(overrides);
+
   await openTeacherLogin(page);
-  await submitPhoneForOtp(page, AUTHORIZED_PHONE);
-  await submitOtp(page, AUTHORIZED_OTP);
+  await submitPhoneForOtp(page, phone);
+  await submitOtp(page, otp);
 
   const batchesLink = page
     .getByRole('link', {
@@ -210,9 +236,13 @@ async function loginAsAuthorizedTeacher(page) {
     timeout: 45000,
   });
 
-  console.log('Authorized teacher login succeeded.');
+  console.log(`Teacher login succeeded for ${phone}.`);
 
   return batchesLink;
+}
+
+async function loginAsAuthorizedTeacher(page) {
+  return loginAsTeacher(page);
 }
 
 async function logoutTeacher(page) {
@@ -256,6 +286,8 @@ module.exports = {
   openTeacherLogin,
   submitPhoneForOtp,
   submitOtp,
+  resolveTeacherCredentials,
+  loginAsTeacher,
   loginAsAuthorizedTeacher,
   logoutTeacher,
 };

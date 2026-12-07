@@ -1,0 +1,334 @@
+pipeline {
+  agent {
+    node {
+      label 'built-in'
+      customWorkspace 'C:/Jenkins/workspaces/ClassMonitor-Session-Flow-CI'
+    }
+  }
+
+  parameters {
+    string(
+      name: 'SESSION_FLOW_EMAIL_TO',
+      defaultValue: 'shubham@classmonitor.com',
+      description: 'Recipients for session-flow report (comma-separated). Boss/company can be added here.'
+    )
+    string(
+      name: 'SESSION_FLOW_GIT_BRANCH',
+      defaultValue: 'feature/crm-sale-to-stagelearn-order',
+      description: 'Git branch that contains the session-flow automation'
+    )
+  }
+
+  options {
+    timestamps()
+    disableConcurrentBuilds()
+    skipDefaultCheckout()
+    buildDiscarder(logRotator(numToKeepStr: '20', artifactNumToKeepStr: '20'))
+    timeout(time: 45, unit: 'MINUTES')
+  }
+
+  environment {
+    CI = 'true'
+    NODE_OPTIONS = '--use-system-ca'
+    PLAYWRIGHT_CHANNEL = 'chrome'
+    PLAYWRIGHT_BROWSERS_PATH = 'C:\\Users\\DELL\\AppData\\Local\\ms-playwright'
+    PLAYWRIGHT_HTML_REPORT = 'playwright-report-session-flow'
+    PLAYWRIGHT_JSON_OUTPUT = 'playwright-report-session-flow\\results.json'
+    PLAYWRIGHT_JUNIT_OUTPUT = 'playwright-report-session-flow\\junit.xml'
+    PLAYWRIGHT_OUTPUT_DIR = 'test-results-session-flow'
+    PLAYWRIGHT_VIDEO = 'off'
+    GIT_CONFIG_COUNT = '1'
+    GIT_CONFIG_KEY_0 = 'http.sslBackend'
+    GIT_CONFIG_VALUE_0 = 'schannel'
+  }
+
+  stages {
+    stage('Clean workspace') {
+      steps {
+        cleanWs(deleteDirs: true, notFailBuild: true)
+      }
+    }
+
+    stage('Checkout GitHub') {
+      steps {
+        checkout([
+          $class: 'GitSCM',
+          branches: [[name: "*/${params.SESSION_FLOW_GIT_BRANCH ?: 'feature/crm-sale-to-stagelearn-order'}"]],
+          extensions: [
+            [$class: 'CleanBeforeCheckout'],
+            [$class: 'CloneOption', shallow: false, noTags: false, timeout: 20]
+          ],
+          userRemoteConfigs: [[
+            url: 'https://github.com/Shubham-Tiwari-QA/Playwright-CI-CD.git'
+          ]]
+        ])
+        script {
+          env.GIT_COMMIT_FULL = bat(
+            script: '@echo off && git rev-parse HEAD',
+            returnStdout: true
+          ).trim()
+          env.GIT_COMMIT_SHORT = bat(
+            script: '@echo off && git rev-parse --short HEAD',
+            returnStdout: true
+          ).trim()
+          env.GIT_BRANCH_NAME = bat(
+            script: '@echo off && git rev-parse --abbrev-ref HEAD',
+            returnStdout: true
+          ).trim()
+          if (!env.GIT_BRANCH_NAME || env.GIT_BRANCH_NAME == 'HEAD') {
+            env.GIT_BRANCH_NAME = params.SESSION_FLOW_GIT_BRANCH ?: 'feature/crm-sale-to-stagelearn-order'
+          }
+          echo "Building branch=${env.GIT_BRANCH_NAME} commit=${env.GIT_COMMIT_SHORT}"
+        }
+      }
+    }
+
+    stage('Verify Node npm Git') {
+      steps {
+        bat '''
+          @echo off
+          echo === Node ===
+          where node
+          node -v
+          echo === npm ===
+          where npm
+          npm -v
+          echo === Git ===
+          where git
+          git --version
+          echo === Chrome channel ===
+          echo PLAYWRIGHT_CHANNEL=%PLAYWRIGHT_CHANNEL%
+        '''
+      }
+    }
+
+    stage('Install dependencies') {
+      steps {
+        bat 'npm ci'
+      }
+    }
+
+    stage('Load local .env into workspace') {
+      steps {
+        bat '''
+          @echo off
+          if exist "E:\\ClassMonitor-Automation\\.env" (
+            copy /Y "E:\\ClassMonitor-Automation\\.env" ".env" >nul
+            echo Copied local .env into Jenkins workspace for Stagelearn/SMTP secrets.
+          ) else (
+            echo WARNING: E:\\ClassMonitor-Automation\\.env not found. Set STAGELEARN_* SMTP_* in Jenkins env.
+          )
+        '''
+      }
+    }
+
+    stage('Run session flow') {
+      steps {
+        catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
+          bat '''
+            @echo off
+            set CI=true
+            set PLAYWRIGHT_CHANNEL=chrome
+            set PLAYWRIGHT_VIDEO=off
+            set PLAYWRIGHT_BROWSERS_PATH=%PLAYWRIGHT_BROWSERS_PATH%
+            set PLAYWRIGHT_HTML_REPORT=%PLAYWRIGHT_HTML_REPORT%
+            set PLAYWRIGHT_JSON_OUTPUT=%PLAYWRIGHT_JSON_OUTPUT%
+            set PLAYWRIGHT_JUNIT_OUTPUT=%PLAYWRIGHT_JUNIT_OUTPUT%
+            set PLAYWRIGHT_OUTPUT_DIR=%PLAYWRIGHT_OUTPUT_DIR%
+            set BUILD_NUMBER=%BUILD_NUMBER%
+            set BUILD_URL=%BUILD_URL%
+            set GIT_BRANCH_NAME=%GIT_BRANCH_NAME%
+            set GIT_COMMIT_SHORT=%GIT_COMMIT_SHORT%
+            call npm run test:session-flow
+          '''
+        }
+      }
+    }
+  }
+
+  post {
+    always {
+      script {
+        def stats = [total: 0, passed: 0, failed: 0, skipped: 0, percent: '0.00']
+
+        try {
+          def junitPath = ['playwright-report-session-flow/junit.xml', 'playwright-report-session-flow\\junit.xml'].find { fileExists(it) }
+          if (junitPath) {
+            def parsed = parseJUnitStats(readFile(junitPath))
+            stats.passed = parsed.passed
+            stats.failed = parsed.failed
+            stats.skipped = parsed.skipped
+            stats.total = parsed.total
+          } else {
+            echo 'No session-flow junit.xml found for summary counts'
+          }
+        } catch (err) {
+          echo "Unable to parse session-flow report stats: ${err}"
+        }
+
+        if (stats.total > 0) {
+          stats.percent = String.format('%.2f', (stats.passed * 100.0) / stats.total)
+        }
+
+        env.SESSION_FLOW_TOTAL = "${stats.total}"
+        env.SESSION_FLOW_PASSED = "${stats.passed}"
+        env.SESSION_FLOW_FAILED = "${stats.failed}"
+        env.SESSION_FLOW_SKIPPED = "${stats.skipped}"
+        env.SESSION_FLOW_PASS_PCT = stats.percent
+        env.SESSION_FLOW_IST_TIME = new Date().format("yyyy-MM-dd HH:mm:ss 'IST'", TimeZone.getTimeZone('Asia/Kolkata'))
+
+        def seconds = ((currentBuild.duration ?: 0) / 1000) as int
+        env.SESSION_FLOW_DURATION = String.format('%dm %ds', (seconds / 60) as int, seconds % 60)
+
+        // Enrich summary from test-written details when present
+        def batchId = ''
+        def batchName = ''
+        def sessionId = ''
+        def teacherPhone = ''
+        def sessionTime = ''
+        try {
+          if (fileExists('reports/session-flow-run-details.json')) {
+            def raw = readFile('reports/session-flow-run-details.json')
+            def mBatch = (raw =~ /"batchId"\s*:\s*"([^"]*)"/)
+            def mName = (raw =~ /"batchName"\s*:\s*"([^"]*)"/)
+            def mSession = (raw =~ /"sessionId"\s*:\s*"([^"]*)"/)
+            def mPhone = (raw =~ /"teacherPhone"\s*:\s*"([^"]*)"/)
+            def mTime = (raw =~ /"sessionTime"\s*:\s*"([^"]*)"/)
+            if (mBatch.find()) batchId = mBatch.group(1)
+            if (mName.find()) batchName = mName.group(1)
+            if (mSession.find()) sessionId = mSession.group(1)
+            if (mPhone.find()) teacherPhone = mPhone.group(1)
+            if (mTime.find()) sessionTime = mTime.group(1)
+          }
+        } catch (err) {
+          echo "Could not enrich session-flow details: ${err}"
+        }
+
+        env.SESSION_FLOW_BATCH_ID = batchId
+        env.SESSION_FLOW_BATCH_NAME = batchName
+        env.SESSION_FLOW_SESSION_ID = sessionId
+        env.SESSION_FLOW_TEACHER = teacherPhone
+        env.SESSION_FLOW_TIME = sessionTime
+
+        echo "========================================"
+        echo "Session Flow Results"
+        echo "Total:   ${env.SESSION_FLOW_TOTAL}"
+        echo "Passed:  ${env.SESSION_FLOW_PASSED}"
+        echo "Failed:  ${env.SESSION_FLOW_FAILED}"
+        echo "Batch:   ${env.SESSION_FLOW_BATCH_NAME} (${env.SESSION_FLOW_BATCH_ID})"
+        echo "Session: ${env.SESSION_FLOW_SESSION_ID}"
+        echo "Time:    ${env.SESSION_FLOW_TIME}"
+        echo "Teacher: ${env.SESSION_FLOW_TEACHER}"
+        echo "========================================"
+
+        // Keep / refresh a Jenkins-level summary even if test already wrote one
+        writeFile file: 'reports/session-flow-jenkins-summary.txt', text: """ClassMonitor Stagelearn Session Flow CI
+Job: ClassMonitor-Session-Flow-CI
+Build: ${env.BUILD_NUMBER}
+Status: ${currentBuild.currentResult}
+Branch: ${env.GIT_BRANCH_NAME}
+Commit: ${env.GIT_COMMIT_SHORT}
+FullCommit: ${env.GIT_COMMIT_FULL}
+BatchId: ${env.SESSION_FLOW_BATCH_ID}
+BatchName: ${env.SESSION_FLOW_BATCH_NAME}
+SessionId: ${env.SESSION_FLOW_SESSION_ID}
+SessionTime: ${env.SESSION_FLOW_TIME}
+TeacherPhone: ${env.SESSION_FLOW_TEACHER}
+Total: ${env.SESSION_FLOW_TOTAL}
+Passed: ${env.SESSION_FLOW_PASSED}
+Failed: ${env.SESSION_FLOW_FAILED}
+Skipped: ${env.SESSION_FLOW_SKIPPED}
+PassPct: ${env.SESSION_FLOW_PASS_PCT}
+Duration: ${env.SESSION_FLOW_DURATION}
+WhenIST: ${env.SESSION_FLOW_IST_TIME}
+BuildURL: ${env.BUILD_URL}
+"""
+      }
+
+      archiveArtifacts artifacts: 'playwright-report-session-flow/**,test-results-session-flow/**,reports/session-flow-*.txt,reports/session-flow-*.json', allowEmptyArchive: true, fingerprint: true
+
+      script {
+        try {
+          junit allowEmptyResults: true, testResults: 'playwright-report-session-flow/junit.xml'
+        } catch (err) {
+          echo "JUnit publisher missing or failed: ${err}"
+        }
+
+        try {
+          if (fileExists('playwright-report-session-flow/index.html')) {
+            publishHTML(target: [
+              allowMissing: true,
+              alwaysLinkToLastBuild: true,
+              keepAll: true,
+              reportDir: 'playwright-report-session-flow',
+              reportFiles: 'index.html',
+              reportName: 'Session Flow Playwright HTML Report'
+            ])
+          }
+        } catch (err) {
+          echo "HTML Publisher missing or failed: ${err}"
+        }
+
+        try {
+          if (fileExists('playwright-report-session-flow/index.html')) {
+            bat 'powershell -NoProfile -Command "Compress-Archive -Path playwright-report-session-flow\\* -DestinationPath playwright-report-session-flow.zip -Force"'
+            archiveArtifacts artifacts: 'playwright-report-session-flow.zip', allowEmptyArchive: true
+          }
+        } catch (err) {
+          echo "HTML report ZIP skipped: ${err}"
+        }
+      }
+
+      script {
+        try {
+          def recipient = (params.SESSION_FLOW_EMAIL_TO ?: env.SESSION_FLOW_EMAIL_TO ?: 'shubham@classmonitor.com').trim()
+          timeout(time: 2, unit: 'MINUTES') {
+            bat """
+              @echo off
+              set SESSION_FLOW_EMAIL_TO=${recipient}
+              set EMAIL_TO=${recipient}
+              set SESSION_FLOW_STATUS=${currentBuild.currentResult}
+              set SMTP_TLS_REJECT_UNAUTHORIZED=false
+              call npm run session-flow:email
+            """
+          }
+          echo "Session-flow email sent via Nodemailer to ${recipient}"
+        } catch (err) {
+          echo "SESSION-FLOW EMAIL FAILED (build result unchanged): ${err}"
+        }
+      }
+    }
+
+    success {
+      echo "ClassMonitor-Session-Flow-CI SUCCESS — Passed ${env.SESSION_FLOW_PASSED}/${env.SESSION_FLOW_TOTAL}"
+    }
+    failure {
+      echo "ClassMonitor-Session-Flow-CI FAILURE — check HTML report + email details."
+    }
+  }
+}
+
+@NonCPS
+def parseJUnitStats(String junitText) {
+  def total = 0
+  def failed = 0
+  def skipped = 0
+  def testsMatcher = (junitText =~ /tests="(\d+)"/)
+  def failMatcher = (junitText =~ /failures="(\d+)"/)
+  def skipMatcher = (junitText =~ /skipped="(\d+)"/)
+  if (testsMatcher.find()) {
+    total = testsMatcher.group(1) as int
+  }
+  if (failMatcher.find()) {
+    failed = failMatcher.group(1) as int
+  }
+  if (skipMatcher.find()) {
+    skipped = skipMatcher.group(1) as int
+  }
+  return [
+    passed : Math.max(total - failed - skipped, 0),
+    failed : failed,
+    skipped: skipped,
+    total  : total
+  ]
+}
