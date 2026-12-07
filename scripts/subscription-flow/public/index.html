@@ -84,7 +84,7 @@
       letter-spacing: 0.03em;
       color: var(--muted);
     }
-    input, select {
+    input, select, textarea {
       width: 100%;
       border: 1px solid var(--line);
       border-radius: 10px;
@@ -93,9 +93,77 @@
       padding: 10px 12px;
       font-size: 0.95rem;
     }
-    input:focus, select:focus {
+    input:focus, select:focus, textarea:focus {
       outline: 2px solid #0d9488;
       outline-offset: 1px;
+    }
+    .email-multi {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .email-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      min-height: 36px;
+      padding: 8px;
+      border: 1px dashed var(--line);
+      border-radius: 10px;
+      background: #0b1220;
+    }
+    .email-chips:empty::before {
+      content: "No emails yet — add below";
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+    .email-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      max-width: 100%;
+      padding: 6px 8px 6px 10px;
+      border-radius: 999px;
+      background: #1e3a4c;
+      border: 1px solid #2dd4bf55;
+      font-size: 0.85rem;
+      word-break: break-all;
+    }
+    .email-chip button {
+      flex: 0 0 auto;
+      width: 22px;
+      height: 22px;
+      border: 0;
+      border-radius: 50%;
+      background: #334155;
+      color: #fff;
+      cursor: pointer;
+      font-size: 0.85rem;
+      line-height: 1;
+      padding: 0;
+    }
+    .email-chip button:hover { background: #ef4444; }
+    .email-add-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+    }
+    .email-add-row button {
+      padding: 10px 14px;
+      border: 0;
+      border-radius: 10px;
+      background: #0d9488;
+      color: #fff;
+      font-weight: 650;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .email-add-row button:hover { background: #0f766e; }
+    .email-hint {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.78rem;
+      line-height: 1.35;
     }
     .check {
       display: flex;
@@ -436,9 +504,25 @@
               <label for="ASSIGN_TEACHER_AVAILABLE_URL">Available Teachers URL</label>
               <input id="ASSIGN_TEACHER_AVAILABLE_URL" name="ASSIGN_TEACHER_AVAILABLE_URL" />
             </div>
-            <div class="field">
-              <label for="SUB_FLOW_EMAIL_TO">Report email To</label>
-              <input id="SUB_FLOW_EMAIL_TO" name="SUB_FLOW_EMAIL_TO" />
+            <div class="field full">
+              <label>Report emails (multiple)</label>
+              <div class="email-multi">
+                <div id="emailChips" class="email-chips" aria-live="polite"></div>
+                <div class="email-add-row">
+                  <input
+                    id="emailDraft"
+                    type="email"
+                    placeholder="name@classmonitor.com"
+                    autocomplete="email"
+                  />
+                  <button id="emailAddBtn" type="button">+ Add</button>
+                </div>
+                <p class="email-hint">
+                  Add kiye hue mails <b>tab tak rahenge jab tak × se remove na karo</b>
+                  (auto-save .env + browser). Paste: <code>a@x.com, b@y.com</code>
+                </p>
+                <input type="hidden" id="SUB_FLOW_EMAIL_TO" name="SUB_FLOW_EMAIL_TO" value="" />
+              </div>
             </div>
           </div>
         </details>
@@ -629,8 +713,133 @@
       }, 1500);
     }
 
+    const emailChipsEl = document.getElementById('emailChips');
+    const emailDraftEl = document.getElementById('emailDraft');
+    const emailAddBtn = document.getElementById('emailAddBtn');
+    const emailHiddenEl = document.getElementById('SUB_FLOW_EMAIL_TO');
+    const EMAIL_STORE_KEY = 'subFlowReportEmails';
+    let reportEmails = [];
+    let emailsHydrated = false;
+
+    function normalizeEmailList(raw) {
+      return String(raw || '')
+        .split(/[,;\n\r]+/)
+        .map((s) => s.trim().toLowerCase())
+        .filter((s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s))
+        .filter((s, i, arr) => arr.indexOf(s) === i);
+    }
+
+    function syncEmailsToHidden() {
+      emailHiddenEl.value = reportEmails.join(', ');
+    }
+
+    function persistEmailsLocal() {
+      try {
+        localStorage.setItem(EMAIL_STORE_KEY, reportEmails.join(', '));
+      } catch (_) {}
+      syncEmailsToHidden();
+    }
+
+    async function persistEmailsServer() {
+      persistEmailsLocal();
+      try {
+        await fetch('/api/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ SUB_FLOW_EMAIL_TO: reportEmails.join(', ') }),
+        });
+      } catch (_) {}
+    }
+
+    function renderEmailChips() {
+      emailChipsEl.innerHTML = '';
+      reportEmails.forEach((email, idx) => {
+        const chip = document.createElement('span');
+        chip.className = 'email-chip';
+        chip.innerHTML = `<span></span><button type="button" title="Remove" aria-label="Remove ${email}">×</button>`;
+        chip.querySelector('span').textContent = email;
+        chip.querySelector('button').addEventListener('click', () => {
+          reportEmails.splice(idx, 1);
+          renderEmailChips();
+          persistEmailsServer();
+        });
+        emailChipsEl.appendChild(chip);
+      });
+      persistEmailsLocal();
+    }
+
+    function addReportEmails(raw) {
+      const next = normalizeEmailList(raw);
+      if (!next.length) return 0;
+      let added = 0;
+      next.forEach((email) => {
+        if (!reportEmails.includes(email)) {
+          reportEmails.push(email);
+          added += 1;
+        }
+      });
+      if (added) {
+        renderEmailChips();
+        persistEmailsServer();
+      }
+      return added;
+    }
+
+    /**
+     * Emails stay until user hits ×.
+     * Prefer .env list; else browser store; never wipe a non-empty UI list with empty config.
+     */
+    function setReportEmailsFromConfig(raw) {
+      const fromCfg = normalizeEmailList(raw);
+      let fromLocal = [];
+      try {
+        fromLocal = normalizeEmailList(localStorage.getItem(EMAIL_STORE_KEY) || '');
+      } catch (_) {}
+
+      if (fromCfg.length) {
+        // Merge so local-only adds are not lost if server is slightly stale.
+        const merged = normalizeEmailList([...fromCfg, ...fromLocal].join(', '));
+        reportEmails = merged;
+      } else if (reportEmails.length) {
+        // Keep current chips (user already added; config empty — do not clear).
+      } else if (fromLocal.length) {
+        reportEmails = fromLocal;
+      } else {
+        reportEmails = [];
+      }
+      emailsHydrated = true;
+      renderEmailChips();
+      // Keep .env in sync with the resolved lasting list.
+      if (reportEmails.length) persistEmailsServer();
+    }
+
+    emailAddBtn.addEventListener('click', () => {
+      if (!addReportEmails(emailDraftEl.value)) {
+        emailDraftEl.focus();
+        return;
+      }
+      emailDraftEl.value = '';
+      emailDraftEl.focus();
+    });
+    emailDraftEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        emailAddBtn.click();
+      }
+    });
+    emailDraftEl.addEventListener('paste', () => {
+      setTimeout(() => {
+        if (/[,;\n]/.test(emailDraftEl.value)) {
+          addReportEmails(emailDraftEl.value);
+          emailDraftEl.value = '';
+        }
+      }, 0);
+    });
+
     function readForm() {
       syncTicksToHidden();
+      syncEmailsToHidden();
+      persistEmailsLocal();
       const data = {};
       KEYS.forEach((k) => {
         const el = document.getElementById(k);
@@ -641,9 +850,11 @@
 
     function fillForm(cfg) {
       KEYS.forEach((k) => {
+        if (k === 'SUB_FLOW_EMAIL_TO') return;
         const el = document.getElementById(k);
         if (el && cfg[k] != null) el.value = cfg[k];
       });
+      setReportEmailsFromConfig(cfg.SUB_FLOW_EMAIL_TO || '');
       tickBuy.checked = cfg.FLOW_DO_BUY !== '0' && cfg.FLOW_SKIP_BUY !== '1';
       tickBatch.checked = cfg.FLOW_DO_BATCH !== '0';
       tickAssign.checked = cfg.FLOW_DO_ASSIGN !== '0';

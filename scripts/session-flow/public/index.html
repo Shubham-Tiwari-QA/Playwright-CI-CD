@@ -1,0 +1,909 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Session Flow Button</title>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --card: #152238;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --ok: #22c55e;
+      --bad: #ef4444;
+      --run: #f59e0b;
+      --btn: #2563eb;
+      --btn-hover: #1d4ed8;
+      --line: #334155;
+      --input: #0b1220;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background:
+        radial-gradient(circle at top left, #0f766e 0%, transparent 40%),
+        radial-gradient(circle at bottom right, #1e3a8a 0%, transparent 45%),
+        var(--bg);
+      color: var(--text);
+      padding: 24px 16px 40px;
+    }
+    .wrap { width: min(820px, 100%); margin: 0 auto; }
+    .card {
+      background: color-mix(in srgb, var(--card) 94%, black);
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      padding: 28px 24px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+    }
+    h1 { margin: 0 0 6px; font-size: 1.45rem; text-align: center; }
+    .sub {
+      margin: 0 0 18px;
+      color: var(--muted);
+      line-height: 1.45;
+      font-size: 0.92rem;
+      text-align: center;
+    }
+    .flow {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: center;
+      margin: 0 0 18px;
+    }
+    .chip {
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 0.78rem;
+      color: #99f6e4;
+      background: #0f1a2c;
+    }
+    .tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin: 0 0 12px;
+    }
+    .tab {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 12px 14px;
+      background: #0f1a2c;
+      color: var(--muted);
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .tab.active {
+      background: #134e4a;
+      color: #ccfbf1;
+      border-color: #0f766e;
+    }
+    .tab.prod.active {
+      background: #7c2d12;
+      border-color: #ea580c;
+      color: #ffedd5;
+    }
+    .env-banner {
+      margin: 0 0 14px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: #0f1a2c;
+      color: #99f6e4;
+      font-size: 0.88rem;
+    }
+    .env-banner.prod {
+      border-color: #9a3412;
+      color: #fdba74;
+      background: #431407;
+    }
+    .locked {
+      opacity: 0.75;
+    }
+    details.section {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      margin-bottom: 12px;
+      background: #0f1a2c;
+      overflow: hidden;
+    }
+    details.section > summary {
+      cursor: pointer;
+      padding: 12px 14px;
+      font-weight: 650;
+      list-style: none;
+      user-select: none;
+    }
+    details.section > summary::-webkit-details-marker { display: none; }
+    details.section > summary::after {
+      content: "▾";
+      float: right;
+      color: var(--muted);
+    }
+    details.section:not([open]) > summary::after { content: "▸"; }
+    .fields {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      padding: 0 14px 14px;
+    }
+    .field { display: flex; flex-direction: column; gap: 5px; text-align: left; }
+    .field.full { grid-column: 1 / -1; }
+    label {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--muted);
+    }
+    input, select {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--input);
+      color: var(--text);
+      padding: 10px 12px;
+      font-size: 0.95rem;
+    }
+    input:focus, select:focus {
+      outline: 2px solid #14b8a6;
+      outline-offset: 1px;
+    }
+    .email-box {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--input);
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .email-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      min-height: 34px;
+    }
+    .email-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      border: 1px solid #134e4a;
+      background: #042f2e;
+      color: #99f6e4;
+      border-radius: 999px;
+      padding: 6px 10px;
+      font-size: 0.85rem;
+    }
+    .email-chip button {
+      all: unset;
+      cursor: pointer;
+      color: #fca5a5;
+      font-weight: 700;
+      line-height: 1;
+      padding: 0 2px;
+    }
+    .email-chip button:hover { color: #fecaca; }
+    .email-add-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+    }
+    .email-add-row button {
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 0.9rem;
+      background: #0f766e;
+    }
+    .email-add-row button:hover:not(:disabled) { background: #0d9488; }
+    .email-hint {
+      color: var(--muted);
+      font-size: 0.78rem;
+      line-height: 1.35;
+    }
+    .email-empty {
+      color: #64748b;
+      font-size: 0.85rem;
+      padding: 4px 2px;
+    }
+    .actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1.6fr;
+      gap: 10px;
+      margin-top: 16px;
+    }
+    button {
+      border: 0;
+      border-radius: 14px;
+      padding: 16px 18px;
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: white;
+      cursor: pointer;
+    }
+    #saveBtn { background: #334155; }
+    #saveBtn:hover:not(:disabled) { background: #475569; }
+    #mailBtn { background: #0f766e; }
+    #mailBtn:hover:not(:disabled) { background: #0d9488; }
+    #runBtn { background: var(--btn); }
+    #runBtn:hover:not(:disabled) { background: var(--btn-hover); }
+    button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    .status {
+      margin-top: 16px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: #0f1a2c;
+      font-size: 0.92rem;
+    }
+    .status.ok { border-color: #166534; color: #86efac; }
+    .status.bad { border-color: #7f1d1d; color: #fca5a5; }
+    .status.run { border-color: #92400e; color: #fcd34d; }
+    .meta { color: var(--muted); font-size: 0.82rem; margin-top: 6px; }
+    #logs {
+      margin-top: 12px;
+      max-height: 280px;
+      overflow: auto;
+      background: #020617;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 12px;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 0.78rem;
+      line-height: 1.4;
+      white-space: pre-wrap;
+      color: #cbd5e1;
+    }
+    .unlock {
+      margin-top: 10px;
+      background: #7c2d12;
+      padding: 10px 12px;
+      font-size: 0.9rem;
+      border-radius: 10px;
+    }
+    @media (max-width: 700px) {
+      .fields, .actions { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1 id="pageTitle">Session Flow</h1>
+      <p class="sub">
+        One click: admin session update → teacher attendance → student attendance → meeting,
+        then email report to boss / team. Stage aur Live alag-alag report title ke saath.
+      </p>
+
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab active" id="tabStage" data-target="stage">Stagelearn</button>
+        <button type="button" class="tab" id="tabProd" data-target="prod">Production (Live)</button>
+      </div>
+      <div id="envBanner" class="env-banner">
+        Stage · teacher from batch / configured phone
+      </div>
+      <input type="hidden" id="SESSION_FLOW_TARGET" value="stage" />
+      <input type="hidden" id="FLOW_TARGET" value="stage" />
+      <input type="hidden" id="SESSION_FLOW_FORCE_TEST_TEACHER" value="0" />
+      <input type="hidden" id="FLOW_FORCE_TEST_TEACHER" value="0" />
+      <input type="hidden" id="TEACHER_BASE_URL" />
+      <input type="hidden" id="TEACHER_LOGIN_URL" />
+      <input type="hidden" id="SESSION_FLOW_BATCHES_URL" />
+      <input type="hidden" id="STAGELEARN_ADMIN_LOGIN_URL" />
+
+      <div class="flow">
+        <span class="chip">1 Admin login</span>
+        <span class="chip">2 Batch + session now</span>
+        <span class="chip">3 Teacher attend</span>
+        <span class="chip">4 Student attend</span>
+        <span class="chip">5 Meeting</span>
+        <span class="chip">6 Mail</span>
+      </div>
+
+      <details class="section" open>
+        <summary>Run settings</summary>
+        <div class="fields">
+          <div class="field">
+            <label>Teacher phone</label>
+            <input id="SESSION_FLOW_TEACHER_PHONE" />
+            <div class="email-hint" id="teacherHint">Stage: editable. Live: locked to Test Teacher.</div>
+          </div>
+          <div class="field">
+            <label>Live Test Teacher phone (prod only)</label>
+            <input id="SESSION_FLOW_LIVE_TEACHER_PHONE" placeholder="8319779122" />
+          </div>
+          <div class="field">
+            <label>Teacher OTP</label>
+            <input id="SESSION_FLOW_TEACHER_OTP" />
+          </div>
+          <div class="field">
+            <label>Auto pick batch</label>
+            <select id="SESSION_FLOW_AUTO_BATCH">
+              <option value="1">Yes (recommended)</option>
+              <option value="0">No — use name/id below</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Use today / now time</label>
+            <select id="SESSION_FLOW_USE_NOW">
+              <option value="1">Yes</option>
+              <option value="0">No</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Batch name (optional)</label>
+            <input id="SESSION_FLOW_BATCH_NAME" placeholder="Child automation" />
+          </div>
+          <div class="field">
+            <label>Batch ID (optional)</label>
+            <input id="BATCH_ID" />
+          </div>
+          <div class="field">
+            <label>Session ID (optional)</label>
+            <input id="SESSION_ID" />
+          </div>
+          <div class="field">
+            <label>Browser</label>
+            <select id="PLAYWRIGHT_CHANNEL">
+              <option value="chrome">chrome</option>
+              <option value="msedge">msedge</option>
+              <option value="">chromium (bundled)</option>
+            </select>
+          </div>
+          <div class="field full">
+            <label>Mail recipients (multiple)</label>
+            <div class="email-box">
+              <div id="emailList" class="email-list"></div>
+              <div class="email-add-row">
+                <input
+                  id="emailInput"
+                  type="email"
+                  placeholder="name@classmonitor.com"
+                  autocomplete="off"
+                />
+                <button id="addEmailBtn" type="button">Add email</button>
+              </div>
+              <div class="email-hint">
+                Ek-ek karke Add karo, ya paste karo: <code>a@x.com, b@y.com</code>
+                · pehle se saved list .env mein rahegi
+              </div>
+              <input type="hidden" id="SESSION_FLOW_EMAIL_TO" />
+            </div>
+          </div>
+          <div class="field full">
+            <label>Extra links (mail mein dikhenge)</label>
+            <div class="email-box">
+              <div id="linkList" class="email-list"></div>
+              <div class="email-add-row" style="grid-template-columns: 140px 1fr auto;">
+                <input id="linkLabelInput" type="text" placeholder="Label (optional)" autocomplete="off" />
+                <input id="linkUrlInput" type="url" placeholder="https://..." autocomplete="off" />
+                <button id="addLinkBtn" type="button">Add link</button>
+              </div>
+              <div class="email-hint">
+                Batch / session / dashboard / Meet link add karo. Format: <code>Label|https://...</code> ya sirf URL.
+                · Save ke baad .env mein rahega
+              </div>
+              <input type="hidden" id="SESSION_FLOW_EXTRA_LINKS" />
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <details class="section">
+        <summary>Admin / advanced</summary>
+        <div class="fields">
+          <div class="field">
+            <label>Admin email (stage)</label>
+            <input id="STAGELEARN_ADMIN_EMAIL" />
+          </div>
+          <div class="field">
+            <label>Admin password (stage)</label>
+            <input id="STAGELEARN_ADMIN_PASSWORD" type="password" />
+          </div>
+          <div class="field">
+            <label>Admin email (live)</label>
+            <input id="LIVE_ADMIN_EMAIL" placeholder="blank = stage email" />
+          </div>
+          <div class="field">
+            <label>Admin password (live)</label>
+            <input id="LIVE_ADMIN_PASSWORD" type="password" placeholder="blank = stage password" />
+          </div>
+          <div class="field">
+            <label>Live HTTP Basic user</label>
+            <input id="LIVE_HTTP_USER" placeholder="blank = stage email" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label>Live HTTP Basic password</label>
+            <input id="LIVE_HTTP_PASSWORD" type="password" placeholder="blank = stage" autocomplete="off" />
+          </div>
+        </div>
+      </details>
+
+      <div class="actions">
+        <button id="saveBtn" type="button">Save</button>
+        <button id="mailBtn" type="button">Send mail only</button>
+        <button id="runBtn" type="button">Run Full Flow + Mail</button>
+      </div>
+
+      <div id="status" class="status">Loading…</div>
+      <div class="meta" id="meta"></div>
+      <button id="unlockBtn" class="unlock" type="button" style="display:none">Unlock stuck run</button>
+      <div id="logs"></div>
+    </div>
+  </div>
+
+  <script>
+    const KEYS = [
+      'SESSION_FLOW_TARGET',
+      'FLOW_TARGET',
+      'SESSION_FLOW_FORCE_TEST_TEACHER',
+      'FLOW_FORCE_TEST_TEACHER',
+      'STAGELEARN_ADMIN_LOGIN_URL',
+      'STAGELEARN_ADMIN_EMAIL',
+      'STAGELEARN_ADMIN_PASSWORD',
+      'LIVE_ADMIN_EMAIL',
+      'LIVE_ADMIN_PASSWORD',
+      'LIVE_HTTP_USER',
+      'LIVE_HTTP_PASSWORD',
+      'SESSION_FLOW_BATCHES_URL',
+      'SESSION_FLOW_AUTO_BATCH',
+      'SESSION_FLOW_BATCH_NAME',
+      'BATCH_ID',
+      'SESSION_ID',
+      'SESSION_FLOW_USE_NOW',
+      'SESSION_FLOW_TEACHER_PHONE',
+      'SESSION_FLOW_LIVE_TEACHER_PHONE',
+      'SESSION_FLOW_TEACHER_OTP',
+      'TEACHER_BASE_URL',
+      'TEACHER_LOGIN_URL',
+      'PLAYWRIGHT_CHANNEL',
+      'SESSION_FLOW_EMAIL_TO',
+      'SESSION_FLOW_EXTRA_LINKS',
+    ];
+
+    const TARGET_URLS = {
+      stage: {
+        SESSION_FLOW_TARGET: 'stage',
+        FLOW_TARGET: 'stage',
+        SESSION_FLOW_FORCE_TEST_TEACHER: '0',
+        FLOW_FORCE_TEST_TEACHER: '0',
+        STAGELEARN_ADMIN_LOGIN_URL: 'https://stagelearn.classmonitor.com/learn/admin/login',
+        SESSION_FLOW_BATCHES_URL: 'https://stagelearn.classmonitor.com/learn/admin/live_class/batches',
+        TEACHER_BASE_URL: 'https://stagelearn.classmonitor.com/teacher',
+        TEACHER_LOGIN_URL: 'https://stagelearn.classmonitor.com/teacher/login',
+      },
+      prod: {
+        SESSION_FLOW_TARGET: 'prod',
+        FLOW_TARGET: 'prod',
+        SESSION_FLOW_FORCE_TEST_TEACHER: '1',
+        FLOW_FORCE_TEST_TEACHER: '1',
+        STAGELEARN_ADMIN_LOGIN_URL: 'https://classmonitor.com/learn/admin/login',
+        SESSION_FLOW_BATCHES_URL: 'https://classmonitor.com/learn/admin/live_class/batches',
+        TEACHER_BASE_URL: 'https://classmonitor.com/teacher',
+        TEACHER_LOGIN_URL: 'https://classmonitor.com/teacher/login',
+      },
+    };
+
+    const statusEl = document.getElementById('status');
+    const metaEl = document.getElementById('meta');
+    const logsEl = document.getElementById('logs');
+    const runBtn = document.getElementById('runBtn');
+    const saveBtn = document.getElementById('saveBtn');
+    const mailBtn = document.getElementById('mailBtn');
+    const unlockBtn = document.getElementById('unlockBtn');
+    const emailListEl = document.getElementById('emailList');
+    const emailInput = document.getElementById('emailInput');
+    const addEmailBtn = document.getElementById('addEmailBtn');
+    const emailHidden = document.getElementById('SESSION_FLOW_EMAIL_TO');
+    const linkListEl = document.getElementById('linkList');
+    const linkLabelInput = document.getElementById('linkLabelInput');
+    const linkUrlInput = document.getElementById('linkUrlInput');
+    const addLinkBtn = document.getElementById('addLinkBtn');
+    const linkHidden = document.getElementById('SESSION_FLOW_EXTRA_LINKS');
+
+    let emailRecipients = [];
+    /** @type {{label:string,url:string}[]} */
+    let extraLinks = [];
+
+    function normalizeEmail(value) {
+      return String(value || '').trim().toLowerCase();
+    }
+
+    function isValidEmail(value) {
+      return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+    }
+
+    function parseEmailBlob(raw) {
+      return String(raw || '')
+        .split(/[,;\n]+/)
+        .map(normalizeEmail)
+        .filter(Boolean);
+    }
+
+    function syncEmailHidden() {
+      emailHidden.value = emailRecipients.join(', ');
+    }
+
+    function renderEmails() {
+      syncEmailHidden();
+      emailListEl.innerHTML = '';
+      if (!emailRecipients.length) {
+        const empty = document.createElement('div');
+        empty.className = 'email-empty';
+        empty.textContent = 'No recipients yet — add at least one email';
+        emailListEl.appendChild(empty);
+        return;
+      }
+      emailRecipients.forEach((email, idx) => {
+        const chip = document.createElement('span');
+        chip.className = 'email-chip';
+        chip.innerHTML =
+          '<span></span><button type="button" title="Remove" aria-label="Remove">×</button>';
+        chip.querySelector('span').textContent = email;
+        chip.querySelector('button').addEventListener('click', () => {
+          emailRecipients.splice(idx, 1);
+          renderEmails();
+        });
+        emailListEl.appendChild(chip);
+      });
+    }
+
+    function addEmailsFromInput() {
+      const parts = parseEmailBlob(emailInput.value);
+      if (!parts.length) return;
+      const rejected = [];
+      for (const email of parts) {
+        if (!isValidEmail(email)) {
+          rejected.push(email);
+          continue;
+        }
+        if (!emailRecipients.includes(email)) emailRecipients.push(email);
+      }
+      emailInput.value = '';
+      renderEmails();
+      if (rejected.length) {
+        statusEl.className = 'status bad';
+        statusEl.textContent = 'Invalid email skipped: ' + rejected.join(', ');
+      }
+    }
+
+    addEmailBtn.addEventListener('click', addEmailsFromInput);
+    emailInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ',') {
+        e.preventDefault();
+        addEmailsFromInput();
+      }
+    });
+    emailInput.addEventListener('paste', () => {
+      setTimeout(addEmailsFromInput, 0);
+    });
+
+    function normalizeUrl(raw) {
+      let u = String(raw || '').trim();
+      if (!u) return '';
+      if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+      try {
+        const parsed = new URL(u);
+        if (!/^https?:$/i.test(parsed.protocol)) return '';
+        return parsed.toString();
+      } catch {
+        return '';
+      }
+    }
+
+    function parseLinkBlob(raw) {
+      return String(raw || '')
+        .split(/\n|;/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .map((line) => {
+          if (line.includes('|')) {
+            const i = line.indexOf('|');
+            return {
+              label: line.slice(0, i).trim() || 'Link',
+              url: normalizeUrl(line.slice(i + 1)),
+            };
+          }
+          return { label: 'Link', url: normalizeUrl(line) };
+        })
+        .filter((x) => x.url);
+    }
+
+    function syncLinkHidden() {
+      linkHidden.value = extraLinks
+        .map((x) => (x.label && x.label !== 'Link' ? `${x.label}|${x.url}` : x.url))
+        .join('\n');
+    }
+
+    function renderLinks() {
+      syncLinkHidden();
+      linkListEl.innerHTML = '';
+      if (!extraLinks.length) {
+        const empty = document.createElement('div');
+        empty.className = 'email-empty';
+        empty.textContent = 'No links yet — optional for mail';
+        linkListEl.appendChild(empty);
+        return;
+      }
+      extraLinks.forEach((item, idx) => {
+        const chip = document.createElement('span');
+        chip.className = 'email-chip';
+        chip.innerHTML =
+          '<span></span><button type="button" title="Remove" aria-label="Remove">×</button>';
+        chip.querySelector('span').textContent =
+          (item.label ? item.label + ' · ' : '') + item.url;
+        chip.querySelector('button').addEventListener('click', () => {
+          extraLinks.splice(idx, 1);
+          renderLinks();
+        });
+        linkListEl.appendChild(chip);
+      });
+    }
+
+    function addLinkFromInput() {
+      let label = String(linkLabelInput.value || '').trim() || 'Link';
+      let raw = String(linkUrlInput.value || '').trim();
+      if (!raw && linkLabelInput.value.includes('|')) {
+        const parsed = parseLinkBlob(linkLabelInput.value);
+        for (const item of parsed) {
+          if (!extraLinks.some((x) => x.url === item.url)) extraLinks.push(item);
+        }
+        linkLabelInput.value = '';
+        linkUrlInput.value = '';
+        renderLinks();
+        return;
+      }
+      if (raw.includes('|')) {
+        const parsed = parseLinkBlob(raw);
+        for (const item of parsed) {
+          if (!extraLinks.some((x) => x.url === item.url)) extraLinks.push(item);
+        }
+      } else {
+        const url = normalizeUrl(raw);
+        if (!url) {
+          statusEl.className = 'status bad';
+          statusEl.textContent = 'Valid URL chahiye (https://...)';
+          return;
+        }
+        if (!extraLinks.some((x) => x.url === url)) {
+          extraLinks.push({ label, url });
+        }
+      }
+      linkLabelInput.value = '';
+      linkUrlInput.value = '';
+      renderLinks();
+    }
+
+    addLinkBtn.addEventListener('click', addLinkFromInput);
+    linkUrlInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        addLinkFromInput();
+      }
+    });
+
+    function formData() {
+      syncEmailHidden();
+      syncLinkHidden();
+      const data = {};
+      for (const key of KEYS) {
+        const el = document.getElementById(key);
+        if (el) data[key] = el.value;
+      }
+      data.TEACHER_PHONE = data.SESSION_FLOW_TEACHER_PHONE || '';
+      data.TEACHER_OTP = data.SESSION_FLOW_TEACHER_OTP || '';
+      data.EMAIL_TO = data.SESSION_FLOW_EMAIL_TO || '';
+      data.SESSION_FLOW_BATCH_ID = data.BATCH_ID || '';
+      data.SESSION_FLOW_SESSION_ID = data.SESSION_ID || '';
+      return data;
+    }
+
+    function currentTarget() {
+      const v = (
+        document.getElementById('SESSION_FLOW_TARGET').value ||
+        document.getElementById('FLOW_TARGET').value ||
+        'stage'
+      ).toLowerCase();
+      return v === 'prod' || v === 'live' || v === 'production' ? 'prod' : 'stage';
+    }
+
+    function syncTargetUi(target) {
+      const t = target === 'prod' || target === 'live' || target === 'production' ? 'prod' : 'stage';
+      const urls = TARGET_URLS[t];
+      Object.keys(urls).forEach((key) => {
+        const el = document.getElementById(key);
+        if (el) el.value = urls[key];
+      });
+
+      document.getElementById('tabStage').classList.toggle('active', t === 'stage');
+      document.getElementById('tabProd').classList.toggle('active', t === 'prod');
+      document.getElementById('tabProd').classList.toggle('prod', t === 'prod');
+
+      const banner = document.getElementById('envBanner');
+      banner.classList.toggle('prod', t === 'prod');
+      const livePhone =
+        document.getElementById('SESSION_FLOW_LIVE_TEACHER_PHONE').value ||
+        '8319779122';
+      const pageTitle = document.getElementById('pageTitle');
+      if (t === 'prod') {
+        if (pageTitle) pageTitle.textContent = 'Live Session Flow';
+        banner.textContent =
+          'LIVE · classmonitor.com · ALWAYS Test Teacher only (' + livePhone + ')';
+        const phoneEl = document.getElementById('SESSION_FLOW_TEACHER_PHONE');
+        phoneEl.value = livePhone;
+        phoneEl.readOnly = true;
+        phoneEl.classList.add('locked');
+        document.getElementById('teacherHint').textContent =
+          'Live locked: Test Teacher phone only (change Live Test Teacher field if needed).';
+        // Prefill live admin from stage if blank
+        const stageEmail = document.getElementById('STAGELEARN_ADMIN_EMAIL').value || '';
+        const stagePass = document.getElementById('STAGELEARN_ADMIN_PASSWORD').value || '';
+        const liveEmail = document.getElementById('LIVE_ADMIN_EMAIL');
+        const livePass = document.getElementById('LIVE_ADMIN_PASSWORD');
+        const httpUser = document.getElementById('LIVE_HTTP_USER');
+        const httpPass = document.getElementById('LIVE_HTTP_PASSWORD');
+        if (liveEmail && !liveEmail.value) liveEmail.value = stageEmail;
+        if (livePass && !livePass.value) livePass.value = stagePass;
+        if (httpUser && !httpUser.value) httpUser.value = stageEmail;
+        if (httpPass && !httpPass.value) httpPass.value = stagePass;
+      } else {
+        if (pageTitle) pageTitle.textContent = 'Stagelearn Session Flow';
+        banner.textContent = 'Stage · stagelearn.classmonitor.com · teacher phone editable';
+        const phoneEl = document.getElementById('SESSION_FLOW_TEACHER_PHONE');
+        phoneEl.readOnly = false;
+        phoneEl.classList.remove('locked');
+        document.getElementById('teacherHint').textContent =
+          'Stage: editable. Live tab pe hamesha Test Teacher force hoga.';
+      }
+    }
+
+    document.getElementById('tabStage').addEventListener('click', () => syncTargetUi('stage'));
+    document.getElementById('tabProd').addEventListener('click', () => syncTargetUi('prod'));
+    document.getElementById('SESSION_FLOW_LIVE_TEACHER_PHONE').addEventListener('change', () => {
+      if (currentTarget() === 'prod') syncTargetUi('prod');
+    });
+
+    function fillForm(cfg) {
+      for (const key of KEYS) {
+        if (key === 'SESSION_FLOW_EMAIL_TO' || key === 'SESSION_FLOW_EXTRA_LINKS') continue;
+        const el = document.getElementById(key);
+        if (el && cfg[key] !== undefined && cfg[key] !== null) {
+          el.value = cfg[key];
+        }
+      }
+      const fromCfg = cfg.SESSION_FLOW_EMAIL_TO || cfg.EMAIL_TO || '';
+      emailRecipients = parseEmailBlob(fromCfg).filter(isValidEmail);
+      renderEmails();
+      extraLinks = parseLinkBlob(cfg.SESSION_FLOW_EXTRA_LINKS || '');
+      renderLinks();
+      syncTargetUi(cfg.SESSION_FLOW_TARGET || cfg.FLOW_TARGET || 'stage');
+    }
+
+    function setBusy(busy) {
+      runBtn.disabled = busy;
+      saveBtn.disabled = busy;
+      mailBtn.disabled = busy;
+    }
+
+    function paintStatus(s) {
+      statusEl.className = 'status';
+      if (!s) {
+        statusEl.textContent = 'Idle';
+        return;
+      }
+      if (s.running) {
+        statusEl.classList.add('run');
+        statusEl.textContent = 'Running… ' + (s.phase || '');
+        unlockBtn.style.display = 'inline-block';
+      } else if (s.phase === 'success' || (s.result && s.result.ok)) {
+        statusEl.classList.add('ok');
+        const r = s.result || {};
+        statusEl.textContent =
+          'SUCCESS · Passed ' + (r.passed || 0) + '/' + (r.total || 0) +
+          (r.emailSent ? ' · Mail sent' : ' · Mail failed/skipped');
+        unlockBtn.style.display = 'none';
+      } else if (s.phase === 'failed' || s.error) {
+        statusEl.classList.add('bad');
+        statusEl.textContent = 'FAILED · ' + (s.error || (s.result && s.result.status) || 'see logs');
+        unlockBtn.style.display = 'inline-block';
+      } else {
+        statusEl.textContent = 'Idle · ready';
+        unlockBtn.style.display = 'none';
+      }
+      metaEl.textContent = [
+        s.startedAt ? 'Started: ' + s.startedAt : '',
+        s.finishedAt ? 'Finished: ' + s.finishedAt : '',
+        s.result && s.result.batchName ? 'Batch: ' + s.result.batchName : '',
+        s.result && s.result.sessionId ? 'Session: ' + s.result.sessionId : '',
+      ].filter(Boolean).join(' · ');
+      logsEl.textContent = (s.logs || []).join('\n');
+      setBusy(!!s.running);
+    }
+
+    async function api(path, opts) {
+      const res = await fetch(path, {
+        headers: { 'Content-Type': 'application/json' },
+        ...opts,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+      return data;
+    }
+
+    async function refresh() {
+      const s = await api('/api/status');
+      paintStatus(s);
+    }
+
+    saveBtn.addEventListener('click', async () => {
+      try {
+        await api('/api/config', { method: 'POST', body: JSON.stringify(formData()) });
+        statusEl.className = 'status ok';
+        statusEl.textContent = 'Saved to .env';
+      } catch (err) {
+        statusEl.className = 'status bad';
+        statusEl.textContent = String(err.message || err);
+      }
+    });
+
+    mailBtn.addEventListener('click', async () => {
+      try {
+        setBusy(true);
+        statusEl.className = 'status run';
+        statusEl.textContent = 'Sending mail…';
+        const data = await api('/api/email', {
+          method: 'POST',
+          body: JSON.stringify(formData()),
+        });
+        statusEl.className = 'status ' + (data.ok ? 'ok' : 'bad');
+        statusEl.textContent = data.ok ? 'Mail sent' : (data.error || 'Mail failed');
+      } catch (err) {
+        statusEl.className = 'status bad';
+        statusEl.textContent = String(err.message || err);
+      } finally {
+        setBusy(false);
+        refresh();
+      }
+    });
+
+    runBtn.addEventListener('click', async () => {
+      try {
+        setBusy(true);
+        statusEl.className = 'status run';
+        statusEl.textContent = 'Starting full flow…';
+        await api('/api/run', {
+          method: 'POST',
+          body: JSON.stringify(formData()),
+        });
+        await refresh();
+      } catch (err) {
+        statusEl.className = 'status bad';
+        statusEl.textContent = String(err.message || err);
+        setBusy(false);
+      }
+    });
+
+    unlockBtn.addEventListener('click', async () => {
+      await api('/api/reset', { method: 'POST', body: '{}' });
+      await refresh();
+    });
+
+    (async function init() {
+      try {
+        const cfg = await api('/api/config');
+        fillForm(cfg);
+        await refresh();
+        setInterval(refresh, 2000);
+      } catch (err) {
+        statusEl.className = 'status bad';
+        statusEl.textContent = 'Cannot reach button server: ' + (err.message || err);
+      }
+    })();
+  </script>
+</body>
+</html>

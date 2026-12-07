@@ -28,6 +28,8 @@
     "test:session-flow": "node ./scripts/session-flow/run-tests.js",
     "test:session-flow:headed": "node ./scripts/session-flow/run-tests.js --headed",
     "session-flow:email": "node scripts/session-flow/send-report-email.js",
+    "session-flow:button": "node scripts/session-flow/button-server.js",
+    "session-flow:button:watch": "powershell -ExecutionPolicy Bypass -File scripts/session-flow/keep-button-alive.ps1",
     "session-flow:jenkins": "powershell -ExecutionPolicy Bypass -File scripts/setup-session-flow-jenkins-job.ps1",
     "test:buy-offline": "node ./node_modules/@playwright/test/cli.js test tests/stagelearn/buy-offline.spec.js --project=chromium",
     "test:buy-offline:headed": "node ./node_modules/@playwright/test/cli.js test tests/stagelearn/buy-offline.spec.js --project=chromium --headed",

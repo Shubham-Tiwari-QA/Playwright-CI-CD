@@ -99,6 +99,58 @@ class StagelearnAdminSessionPage {
   async openFirstAvailableBatch() {
     // Prefer a real batch name link inside the list/table, skip action links.
     const skip = /^(manage|edit|view|delete|sessions?|teachers?|students?)$/i;
+    const forceTest = !!this.config.forceTestTeacher;
+    const testPhone = String(this.config.teacherPhone || '').replace(/\D/g, '').slice(-10);
+    const testPattern = new RegExp(
+      this.config.testTeacherNamePattern || 'test',
+      'i'
+    );
+
+    // On Live: prefer rows that mention Test Teacher / configured test phone.
+    if (forceTest) {
+      const rows = this.page.locator('table tbody tr, .table tbody tr, tbody tr');
+      const rowCount = await rows.count();
+      for (let r = 0; r < rowCount; r += 1) {
+        const row = rows.nth(r);
+        const rowText = ((await row.innerText().catch(() => '')) || '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (!rowText) continue;
+        const hasTestName = /test\s*teacher/i.test(rowText) || testPattern.test(rowText);
+        const hasTestPhone = testPhone && rowText.includes(testPhone);
+        if (!hasTestName && !hasTestPhone) continue;
+
+        const link = row
+          .locator(
+            'a[href*="live_class"], a[href*="batch"], a[href*="/batches/"]'
+          )
+          .filter({ hasNotText: skip })
+          .first();
+        if (!(await link.isVisible().catch(() => false))) continue;
+        const text = ((await link.innerText().catch(() => '')) || '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        const href = (await link.getAttribute('href').catch(() => '')) || '';
+        if (!text || skip.test(text)) continue;
+
+        this.resolvedBatchName = text;
+        const idMatch = href.match(/\/(?:batch|batches)\/(\d+)/i);
+        if (idMatch) this.resolvedBatchId = idMatch[1];
+        console.log(
+          `Auto-picked TEST-TEACHER batch: ${text}${
+            this.resolvedBatchId ? ` (#${this.resolvedBatchId})` : ''
+          }`
+        );
+        await link.click();
+        await this.page.waitForLoadState('networkidle', { timeout: 45000 }).catch(() => {});
+        await this.page.waitForTimeout(1000);
+        return;
+      }
+      console.log(
+        'No Test Teacher batch row found — falling back to first available batch (teacher login still forced to test teacher).'
+      );
+    }
+
     const candidates = this.page.locator(
       'table tbody tr a[href*="live_class"], table tbody tr a[href*="batch"], .table tbody tr a, tbody tr td a'
     );
@@ -343,6 +395,74 @@ class StagelearnAdminSessionPage {
     await this.page.getByRole('button', { name: /Update Session/i }).click();
     await this.page.waitForLoadState('networkidle', { timeout: 60000 }).catch(() => {});
     await this.page.waitForTimeout(1500);
+  }
+
+  sessionEditUrl(sessionId) {
+    const id = sessionId || this.resolvedSessionId || this.config.sessionId;
+    const base = String(this.config.adminBase || '').replace(/\/$/, '');
+    if (!id) throw new Error('sessionEditUrl requires a session id');
+    if (base) return `${base}/learn/admin/live_class/session/${id}/edit`;
+    return `https://stagelearn.classmonitor.com/learn/admin/live_class/session/${id}/edit`;
+  }
+
+  /**
+   * When teacher portal has no Create Meeting, admin enables the meeting path:
+   * keep session Published + running datetime, and set Live Class Link if empty
+   * so teacher can Create Meeting / Join Class after refresh.
+   */
+  async ensureTeacherMeetingEnabled(sessionId, meetLink) {
+    const id = sessionId || this.resolvedSessionId || this.config.sessionId;
+    if (!id) throw new Error('ensureTeacherMeetingEnabled requires sessionId');
+
+    this.resolvedSessionId = id;
+    await this.page.goto(this.sessionEditUrl(id), { waitUntil: 'domcontentloaded' });
+    await this.page.waitForLoadState('networkidle', { timeout: 45000 }).catch(() => {});
+    await expect(this.page).toHaveURL(/\/session\/\d+\/edit/i, { timeout: 30000 });
+
+    const published = this.page.getByRole('radio', { name: /Published/i }).first();
+    if (await published.isVisible().catch(() => false)) {
+      await published.check({ force: true }).catch(() => {});
+    }
+
+    // Re-assert today's running slot so Create Meeting unlocks on teacher.
+    await this.setSessionDateTime().catch((err) => {
+      console.log(
+        `Admin meeting enable: datetime re-set skipped (${String(
+          err && err.message ? err.message : err
+        ).slice(0, 120)})`
+      );
+    });
+
+    const liveLink = this.page
+      .getByRole('textbox', { name: /Live Class Video Link|Live Class Link/i })
+      .first()
+      .or(this.page.locator('input[name*="live" i][name*="link" i], input[placeholder*="Live Class" i]').first());
+
+    let filledLink = false;
+    if (await liveLink.isVisible().catch(() => false)) {
+      const current = ((await liveLink.inputValue().catch(() => '')) || '').trim();
+      if (!current) {
+        const link =
+          meetLink ||
+          this.config.meetLink ||
+          `https://meet.google.com/lookup/cm-session-${id}`;
+        await liveLink.fill(link);
+        filledLink = true;
+        console.log(`Admin set Live Class Link for session ${id}: ${link}`);
+      } else {
+        console.log(`Admin Live Class Link already set for session ${id}.`);
+      }
+    } else {
+      console.log('Admin Live Class Link field not found on session edit.');
+    }
+
+    await this.updateSession();
+    console.log(
+      `Admin ensured meeting path for session ${id}${
+        filledLink ? ' (Live Class Link filled)' : ''
+      }.`
+    );
+    return { sessionId: id, filledLink };
   }
 
   async editSessionFlow() {

@@ -28,11 +28,33 @@ function writeSessionFlowRunDetails(details, root = process.cwd()) {
   const jsonPath = path.join(dir, 'session-flow-run-details.json');
   const txtPath = path.join(dir, 'session-flow-execution-summary.txt');
 
+  const targetRaw = String(
+    details.target ||
+      process.env.SESSION_FLOW_TARGET ||
+      process.env.FLOW_TARGET ||
+      'stage'
+  ).toLowerCase();
+  const isProd =
+    details.isProd === true ||
+    targetRaw === 'prod' ||
+    targetRaw === 'live' ||
+    targetRaw === 'production';
+  const envLabel = isProd ? 'Live (Production)' : 'Stagelearn (Stage)';
+  const defaultFlowName = isProd
+    ? 'Live Session Flow (Admin edit → Test Teacher attendance → Meeting)'
+    : 'Stagelearn Session Flow (Admin edit → Teacher attendance → Meeting)';
+
   const payload = {
     generatedAtIst: istStamp(),
-    flowName: 'Stagelearn Session Flow (Admin edit → Teacher attendance → Meeting)',
+    flowName: details.flowName || defaultFlowName,
+    target: isProd ? 'prod' : 'stage',
+    envLabel,
     ...details,
   };
+  // Keep computed branding if caller didn't override.
+  if (!details.flowName) payload.flowName = defaultFlowName;
+  payload.envLabel = envLabel;
+  payload.target = isProd ? 'prod' : 'stage';
 
   fs.writeFileSync(jsonPath, JSON.stringify(payload, null, 2), 'utf8');
 
@@ -41,9 +63,11 @@ function writeSessionFlowRunDetails(details, root = process.cwd()) {
     .map((s, i) => `${i + 1}. [${s.status || 'DONE'}] ${s.title}${s.detail ? ` — ${s.detail}` : ''}`)
     .join('\n');
 
-  const text = `ClassMonitor Stagelearn Session Flow CI
+  const text = `ClassMonitor ${isProd ? 'Live' : 'Stagelearn'} Session Flow
 Job: ClassMonitor-Session-Flow-CI
 Flow: ${payload.flowName}
+Environment: ${envLabel}
+Target: ${payload.target}
 Status: ${payload.status || 'UNKNOWN'}
 Build: ${payload.buildNumber || process.env.BUILD_NUMBER || '-'}
 BuildURL: ${payload.buildUrl || process.env.BUILD_URL || ''}
