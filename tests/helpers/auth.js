@@ -2,13 +2,23 @@ const { expect } = require('../fixtures');
 const fs = require('fs');
 const path = require('path');
 
-const TEACHER_LOGIN_URL =
+const DEFAULT_TEACHER_LOGIN_URL =
   'https://stagelearn.classmonitor.com/teacher/login';
 const AUTHORIZED_PHONE = '8319779122';
 const AUTHORIZED_OTP = '1111';
 
+function resolveTeacherLoginUrl() {
+  const explicit = String(process.env.TEACHER_LOGIN_URL || '').trim();
+  if (explicit) return explicit;
+  const base = String(process.env.TEACHER_BASE_URL || '')
+    .trim()
+    .replace(/\/$/, '');
+  if (base) return `${base}/login`;
+  return DEFAULT_TEACHER_LOGIN_URL;
+}
+
 async function openTeacherLogin(page) {
-  await page.goto(TEACHER_LOGIN_URL, {
+  await page.goto(resolveTeacherLoginUrl(), {
     waitUntil: 'domcontentloaded',
   });
   await expect(
@@ -192,10 +202,36 @@ async function submitOtp(page, otp) {
     .click();
 }
 
-async function loginAsAuthorizedTeacher(page) {
+function resolveTeacherCredentials(overrides = {}) {
+  const phone = String(
+    overrides.phone ||
+      process.env.TEACHER_PHONE ||
+      process.env.SESSION_FLOW_TEACHER_PHONE ||
+      AUTHORIZED_PHONE
+  ).trim();
+  const otp = String(
+    overrides.otp ||
+      process.env.TEACHER_OTP ||
+      process.env.SESSION_FLOW_TEACHER_OTP ||
+      AUTHORIZED_OTP
+  ).trim();
+
+  if (!phone) {
+    throw new Error('Teacher phone is missing. Set TEACHER_PHONE in .env.');
+  }
+  if (!otp) {
+    throw new Error('Teacher OTP is missing. Set TEACHER_OTP in .env.');
+  }
+
+  return { phone, otp };
+}
+
+async function loginAsTeacher(page, overrides = {}) {
+  const { phone, otp } = resolveTeacherCredentials(overrides);
+
   await openTeacherLogin(page);
-  await submitPhoneForOtp(page, AUTHORIZED_PHONE);
-  await submitOtp(page, AUTHORIZED_OTP);
+  await submitPhoneForOtp(page, phone);
+  await submitOtp(page, otp);
 
   const batchesLink = page
     .getByRole('link', {
@@ -210,9 +246,31 @@ async function loginAsAuthorizedTeacher(page) {
     timeout: 45000,
   });
 
-  console.log('Authorized teacher login succeeded.');
+  // Live teacher portal often shows sweet-alert overlays right after OTP login.
+  const confirmButton = page.getByRole('button', {
+    name: /^(OK|Okay !|Yes|Confirm|Close)$/i,
+  });
+  if (await confirmButton.first().isVisible().catch(() => false)) {
+    await confirmButton.first().click({ force: true }).catch(() => {});
+    await page.waitForTimeout(800);
+  }
+  await page
+    .evaluate(() => {
+      document.querySelectorAll('.sweet-overlay, .sweet-alert').forEach((el) => {
+        el.style.display = 'none';
+        el.remove();
+      });
+      document.body.classList.remove('stop-scrolling');
+    })
+    .catch(() => {});
+
+  console.log(`Teacher login succeeded for ${phone}.`);
 
   return batchesLink;
+}
+
+async function loginAsAuthorizedTeacher(page) {
+  return loginAsTeacher(page);
 }
 
 async function logoutTeacher(page) {
@@ -250,12 +308,16 @@ async function logoutTeacher(page) {
 }
 
 module.exports = {
-  TEACHER_LOGIN_URL,
+  // Backward-compatible constant (default stage URL). Prefer resolveTeacherLoginUrl().
+  TEACHER_LOGIN_URL: DEFAULT_TEACHER_LOGIN_URL,
   AUTHORIZED_PHONE,
   AUTHORIZED_OTP,
+  resolveTeacherLoginUrl,
   openTeacherLogin,
   submitPhoneForOtp,
   submitOtp,
+  resolveTeacherCredentials,
+  loginAsTeacher,
   loginAsAuthorizedTeacher,
   logoutTeacher,
 };

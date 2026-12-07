@@ -130,7 +130,8 @@ const DEFAULTS = {
     'https://stagelearn.classmonitor.com/learn/admin/live_class/batches',
   ASSIGN_TEACHER_AVAILABLE_URL:
     'https://stagelearn.classmonitor.com/learn/admin/live_class/availableTeacher',
-  SUB_FLOW_EMAIL_TO: 'shubham@classmonitor.com',
+  // Comma-separated list OK — button UI supports multiple report emails.
+  SUB_FLOW_EMAIL_TO: 'shubham@classmonitor.com,tech@classmonitor.com',
 };
 
 function isProdTarget(target) {
@@ -298,7 +299,8 @@ function getConfig() {
     const dd = String(start.getDate()).padStart(2, '0');
     cfg.FLOW_START_DATE = `${yyyy}-${mm}-${dd}`;
   }
-  if (!cfg.SUB_FLOW_EMAIL_TO) {
+  // Prefer SUB_FLOW list; if empty fall back to EMAIL_TO. Never invent clears — UI keeps until ×.
+  if (!String(cfg.SUB_FLOW_EMAIL_TO || '').trim()) {
     cfg.SUB_FLOW_EMAIL_TO = envVal('EMAIL_TO') || DEFAULTS.SUB_FLOW_EMAIL_TO;
   }
   // Always overlay URLs from active tab target.
@@ -516,17 +518,49 @@ function parseCountsFromJunit() {
   };
 }
 
-function writeSummary(counts, phone = '') {
+function pickFromLog(logsOrText, re) {
+  const text = Array.isArray(logsOrText)
+    ? logsOrText.join('\n')
+    : String(logsOrText || '');
+  const m = text.match(re);
+  return m ? String(m[1] || '').trim() : '';
+}
+
+function writeSummary(counts, phone = '', extra = {}) {
   const reportsDir = path.join(root, 'reports');
   fs.mkdirSync(reportsDir, { recursive: true });
   const summaryPath = path.join(
     reportsDir,
     'subscription-flow-execution-summary.txt'
   );
+  const status = counts.failed ? 'FAILURE' : 'SUCCESS';
+  const target = extra.target || process.env.FLOW_TARGET || 'stage';
+  const packageName = extra.packageName || process.env.FLOW_PACKAGE || '-';
+  const packageId = extra.packageId || process.env.FLOW_PACKAGE_ID || '-';
+  const teacher =
+    extra.teacher ||
+    process.env.ASSIGN_TEACHER_FALLBACK_NAME ||
+    process.env.ASSIGN_TEACHER_FALLBACK_ID ||
+    '-';
+  const batchId = extra.batchId || '-';
+  const steps = extra.steps || '-';
+  const meaning =
+    status === 'SUCCESS'
+      ? 'All selected steps completed successfully.'
+      : 'One or more steps failed. Review the details below and the attached report.';
+
   const text = [
     'ClassMonitor Subscription Flow',
-    `Status: ${counts.failed ? 'FAILURE' : 'SUCCESS'}`,
+    'What: Automated Buy Offline → Create Batch → Assign Teacher workflow',
+    `Meaning: ${meaning}`,
+    `Status: ${status}`,
+    `Environment: ${target === 'prod' ? 'Production (classmonitor.com)' : 'Stage (stagelearn)'}`,
     `Phone: ${phone || '-'}`,
+    `Package: ${packageName}`,
+    `PackageId: ${packageId}`,
+    `BatchId: ${batchId}`,
+    `Teacher: ${teacher}`,
+    `Steps: ${steps}`,
     `Total: ${counts.total}`,
     `Passed: ${counts.passed}`,
     `Failed: ${counts.failed}`,
@@ -653,43 +687,78 @@ async function runSubscriptionFlow(form = {}, onLog = () => {}) {
     flowEnv
   );
   tailLines(test.stdout, 15).forEach((line) => log(line));
+  const outAll = `${test.stdout || ''}\n${test.stderr || ''}`;
+  const batchId =
+    pickFromLog(outAll, /Batch done:.*?batchId=(\d+)/i) ||
+    pickFromLog(outAll, /batch already (\d+)/i) ||
+    pickFromLog(outAll, /Assigned:\s*(\d+)/i) ||
+    '-';
+  const teacherFromLog =
+    pickFromLog(outAll, /Using Test teacher #\d+\s+([^\n@]+)/i) ||
+    pickFromLog(outAll, /Teacher \d+\s+([^\n@]+?)(?:\s+@|\s*$)/i) ||
+    flowEnv.ASSIGN_TEACHER_FALLBACK_NAME ||
+    flowEnv.ASSIGN_TEACHER_FALLBACK_ID ||
+    '-';
+  const stepsLabel = [
+    doBuy === '1' ? 'Subscription/Buy' : null,
+    doBatch === '1' ? 'Create Batch' : null,
+    doAssign === '1' ? 'Assign Teacher' : null,
+  ]
+    .filter(Boolean)
+    .join(' → ');
+  const summaryExtra = {
+    target,
+    packageName,
+    packageId,
+    batchId,
+    teacher: String(teacherFromLog).replace(/\s+/g, ' ').trim(),
+    steps: stepsLabel || '-',
+  };
+
   if (test.code !== 0) {
     tailLines(test.stderr, 8).forEach((line) => log(line));
-    const counts = parseCountsFromJunit();
-    writeSummary(counts, phone);
-    return {
-      ok: false,
-      error: `Subscription flow failed for ${phone} (${counts.passed}/${counts.total})`,
-      phone,
-      ...counts,
-      emailSent: false,
-      jenkinsStarted: false,
-      logs,
-    };
+  } else {
+    log('Headed flow: OK');
   }
-  log('Headed flow: OK');
 
   const counts = parseCountsFromJunit();
-  writeSummary(counts, phone);
-  log(`Status: Passed ${counts.passed}/${counts.total} · phone ${phone}`);
+  writeSummary(counts, phone, summaryExtra);
+  log(
+    `Status: ${counts.failed || test.code !== 0 ? 'FAIL' : 'PASS'} ${counts.passed}/${counts.total} · phone ${phone}`
+  );
 
-  log('2/3 Sending email…');
+  const mailTo = String(flowEnv.SUB_FLOW_EMAIL_TO || '').trim() || '(none)';
+  log(`2/3 Sending detail email → ${mailTo}`);
   const mail = await runCommand(
     nodeBin(),
     [path.join(root, 'scripts', 'subscription-flow', 'send-report-email.js')],
     {
       ...flowEnv,
-      SUB_FLOW_STATUS: counts.failed ? 'FAILURE' : 'SUCCESS',
+      SUB_FLOW_STATUS:
+        counts.failed || test.code !== 0 ? 'FAILURE' : 'SUCCESS',
       SUB_FLOW_EMAIL_VIA: 'Local Button',
     }
   );
   const emailSent = mail.code === 0;
-  log(emailSent ? 'Email: sent' : 'Email: failed');
+  log(emailSent ? `Email: sent → ${mailTo}` : 'Email: failed');
   if (!emailSent) {
     tailLines(mail.stderr || mail.stdout, 6).forEach((line) => log(line));
   }
 
   let jenkinsStarted = false;
+  if (test.code !== 0 || counts.failed) {
+    return {
+      ok: false,
+      error: `Subscription flow failed for ${phone} (${counts.passed}/${counts.total})`,
+      phone,
+      target,
+      ...counts,
+      emailSent,
+      jenkinsStarted: false,
+      logs,
+    };
+  }
+
   if (target === 'prod') {
     log('3/3 Jenkins skipped (Production / live run — CI stays on stage)');
   } else {
