@@ -125,7 +125,8 @@ function loadSubscriptionFlowConfig() {
     studentDob: env('BUY_OFFLINE_STUDENT_DOB', '01-01-2018'),
     studentClass: env('BUY_OFFLINE_STUDENT_CLASS', 'Class 1'),
     programHeading: env('BUY_OFFLINE_PROGRAM', packageText),
-    packageFilter: env('BUY_OFFLINE_PACKAGE_FILTER', 'Live Classes'),
+    // All includes kits; Live Classes tab hides kit packages.
+    packageFilter: env('BUY_OFFLINE_PACKAGE_FILTER', 'All'),
     amount: env('BUY_OFFLINE_AMOUNT', '100'),
     agentValue: env('BUY_OFFLINE_AGENT_VALUE', '521'),
     agentName: env('BUY_OFFLINE_AGENT_NAME', 'Shubham Tiwari'),
