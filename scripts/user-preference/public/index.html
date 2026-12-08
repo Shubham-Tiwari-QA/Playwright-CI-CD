@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>User Preference Forms</title>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --card: #152238;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --ok: #22c55e;
+      --bad: #ef4444;
+      --run: #f59e0b;
+      --btn: #2563eb;
+      --btn-hover: #1d4ed8;
+      --btn-disabled: #475569;
+      --line: #334155;
+      --input: #0b1220;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background:
+        radial-gradient(circle at top right, #1d4ed8 0%, transparent 42%),
+        var(--bg);
+      color: var(--text);
+      padding: 24px 16px 40px;
+    }
+    .wrap { width: min(820px, 100%); margin: 0 auto; }
+    .card {
+      background: color-mix(in srgb, var(--card) 94%, black);
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      padding: 28px 24px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+    }
+    h1 { margin: 0 0 6px; font-size: 1.45rem; text-align: center; }
+    .sub {
+      margin: 0 0 18px;
+      color: var(--muted);
+      line-height: 1.45;
+      font-size: 0.92rem;
+      text-align: center;
+    }
+    .flow {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: center;
+      margin: 0 0 18px;
+    }
+    .chip {
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 0.78rem;
+      color: #bfdbfe;
+      background: #0f1a2c;
+    }
+    details.section {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      margin-bottom: 12px;
+      background: #0f1a2c;
+      overflow: hidden;
+    }
+    details.section > summary {
+      cursor: pointer;
+      padding: 12px 14px;
+      font-weight: 650;
+      list-style: none;
+      user-select: none;
+    }
+    details.section > summary::-webkit-details-marker { display: none; }
+    details.section > summary::after {
+      content: "▾";
+      float: right;
+      color: var(--muted);
+    }
+    details.section:not([open]) > summary::after { content: "▸"; }
+    .fields {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      padding: 0 14px 14px;
+    }
+    .field { display: flex; flex-direction: column; gap: 5px; text-align: left; }
+    .field.full { grid-column: 1 / -1; }
+    label {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--muted);
+    }
+    input, select, textarea {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--input);
+      color: var(--text);
+      padding: 10px 12px;
+      font-size: 0.95rem;
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: 2px solid #3b82f6;
+      outline-offset: 1px;
+    }
+    .actions {
+      display: grid;
+      grid-template-columns: 1fr 1.6fr;
+      gap: 10px;
+      margin-top: 16px;
+    }
+    button {
+      border: 0;
+      border-radius: 14px;
+      padding: 16px 18px;
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: white;
+      cursor: pointer;
+    }
+    #saveBtn { background: #334155; }
+    #saveBtn:hover:not(:disabled) { background: #475569; }
+    #runBtn { background: var(--btn); }
+    #runBtn:hover:not(:disabled) { background: var(--btn-hover); }
+    button:disabled {
+      background: var(--btn-disabled) !important;
+      cursor: not-allowed;
+    }
+    .status {
+      margin-top: 18px;
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: #0b1220;
+      border: 1px solid var(--line);
+      text-align: left;
+      min-height: 72px;
+    }
+    .status .label {
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .status .value {
+      font-size: 1.02rem;
+      font-weight: 650;
+      word-break: break-word;
+    }
+    .status.idle .value { color: var(--muted); }
+    .status.running .value { color: var(--run); }
+    .status.ok .value { color: var(--ok); }
+    .status.bad .value { color: var(--bad); }
+    .log {
+      margin-top: 12px;
+      max-height: 300px;
+      overflow: auto;
+      text-align: left;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 0.8rem;
+      line-height: 1.4;
+      color: #cbd5e1;
+      white-space: pre-wrap;
+      background: #020617;
+      border-radius: 10px;
+      padding: 12px;
+      border: 1px solid #1e293b;
+    }
+    .links {
+      margin-top: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      justify-content: center;
+      font-size: 0.85rem;
+    }
+    .links a { color: #93c5fd; }
+    @media (max-width: 640px) {
+      .fields, .actions { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>User Preference Forms</h1>
+      <p class="sub">
+        Stagelearn batch enrollment — fills <code>/user-preference/one</code> and
+        <code>/user-preference/group</code>, uploads payment screenshot, submits headed.
+      </p>
+      <div class="flow">
+        <span class="chip">1 · Contact + child</span>
+        <span class="chip">2 · Package / track / batch</span>
+        <span class="chip">3 · Payment + screenshot</span>
+        <span class="chip">4 · Submit</span>
+      </div>
+
+      <details class="section" open>
+        <summary>Run target</summary>
+        <div class="fields">
+          <div class="field">
+            <label for="USER_PREF_FORM_TYPE">Form type</label>
+            <select id="USER_PREF_FORM_TYPE">
+              <option value="both">Both (one + group)</option>
+              <option value="one">One only (1-1)</option>
+              <option value="group">Group only</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="USER_PREF_BASE_URL">Base URL</label>
+            <input id="USER_PREF_BASE_URL" />
+          </div>
+          <div class="field">
+            <label for="USER_PREF_PHONE">Phone (10 digit)</label>
+            <input id="USER_PREF_PHONE" />
+          </div>
+          <div class="field">
+            <label for="USER_PREF_EXECUTIVE">Executive name</label>
+            <input id="USER_PREF_EXECUTIVE" />
+          </div>
+        </div>
+      </details>
+
+      <details class="section">
+        <summary>Parent / child</summary>
+        <div class="fields">
+          <div class="field"><label for="USER_PREF_PARENT_NAME">Parent name</label><input id="USER_PREF_PARENT_NAME" /></div>
+          <div class="field"><label for="USER_PREF_EMAIL">Email</label><input id="USER_PREF_EMAIL" /></div>
+          <div class="field"><label for="USER_PREF_CHILD_NAME">Child name</label><input id="USER_PREF_CHILD_NAME" /></div>
+          <div class="field"><label for="USER_PREF_CHILD_AGE">Child age</label><input id="USER_PREF_CHILD_AGE" /></div>
+        </div>
+      </details>
+
+      <details class="section">
+        <summary>Packages / tracks</summary>
+        <div class="fields">
+          <div class="field"><label for="USER_PREF_ONE_PACKAGE_ID">One package id</label><input id="USER_PREF_ONE_PACKAGE_ID" /></div>
+          <div class="field"><label for="USER_PREF_ONE_PACKAGE">One package label</label><input id="USER_PREF_ONE_PACKAGE" /></div>
+          <div class="field"><label for="USER_PREF_ONE_TRACK_ID">One track id</label><input id="USER_PREF_ONE_TRACK_ID" /></div>
+          <div class="field"><label for="USER_PREF_ONE_TRACK">One track label</label><input id="USER_PREF_ONE_TRACK" /></div>
+          <div class="field"><label for="USER_PREF_GROUP_PACKAGE_ID">Group package id</label><input id="USER_PREF_GROUP_PACKAGE_ID" /></div>
+          <div class="field"><label for="USER_PREF_GROUP_PACKAGE">Group package label</label><input id="USER_PREF_GROUP_PACKAGE" /></div>
+          <div class="field"><label for="USER_PREF_KIT">Kit</label>
+            <select id="USER_PREF_KIT">
+              <option value="withoutkit">Without Kit</option>
+              <option value="withkit">With Kit</option>
+            </select>
+          </div>
+        </div>
+      </details>
+
+      <details class="section">
+        <summary>Payment / schedule</summary>
+        <div class="fields">
+          <div class="field"><label for="USER_PREF_PAYMENT_TYPE">Payment type</label>
+            <select id="USER_PREF_PAYMENT_TYPE">
+              <option value="full">Full</option>
+              <option value="partial">Partial</option>
+            </select>
+          </div>
+          <div class="field"><label for="USER_PREF_PAID_AMOUNT">Paid amount</label><input id="USER_PREF_PAID_AMOUNT" /></div>
+          <div class="field"><label for="USER_PREF_REMAIN_AMOUNT">Remaining</label><input id="USER_PREF_REMAIN_AMOUNT" /></div>
+          <div class="field"><label for="USER_PREF_START_DAYS_AHEAD">Start days ahead</label><input id="USER_PREF_START_DAYS_AHEAD" /></div>
+          <div class="field"><label for="USER_PREF_DAYS">Days (one)</label><input id="USER_PREF_DAYS" placeholder="Mon,Wed" /></div>
+          <div class="field"><label for="USER_PREF_TIME">Time (one)</label><input id="USER_PREF_TIME" placeholder="15:00" /></div>
+          <div class="field full"><label for="USER_PREF_REMARK">Group preference remark</label>
+            <textarea id="USER_PREF_REMARK" rows="2"></textarea>
+          </div>
+        </div>
+      </details>
+
+      <div class="actions">
+        <button id="saveBtn" type="button">Save .env</button>
+        <button id="runBtn" type="button">Run User Preference</button>
+      </div>
+
+      <div id="status" class="status idle">
+        <div class="label">Status</div>
+        <div class="value" id="statusValue">Idle — edit config, then Run</div>
+      </div>
+      <div class="log" id="log"></div>
+
+      <div class="links">
+        <a href="https://stagelearn.classmonitor.com/user-preference/one" target="_blank" rel="noreferrer">Open /one</a>
+        <a href="https://stagelearn.classmonitor.com/user-preference/group" target="_blank" rel="noreferrer">Open /group</a>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const KEYS = [
+      'USER_PREF_BASE_URL','USER_PREF_FORM_TYPE','USER_PREF_PHONE','USER_PREF_PARENT_NAME',
+      'USER_PREF_EMAIL','USER_PREF_CHILD_NAME','USER_PREF_CHILD_AGE','USER_PREF_EXECUTIVE',
+      'USER_PREF_ONE_PACKAGE_ID','USER_PREF_ONE_PACKAGE','USER_PREF_ONE_TRACK_ID','USER_PREF_ONE_TRACK',
+      'USER_PREF_GROUP_PACKAGE_ID','USER_PREF_GROUP_PACKAGE','USER_PREF_KIT',
+      'USER_PREF_PAYMENT_TYPE','USER_PREF_PAID_AMOUNT','USER_PREF_REMAIN_AMOUNT',
+      'USER_PREF_START_DAYS_AHEAD','USER_PREF_DAYS','USER_PREF_TIME','USER_PREF_REMARK'
+    ];
+
+    const statusEl = document.getElementById('status');
+    const statusValue = document.getElementById('statusValue');
+    const logEl = document.getElementById('log');
+    const runBtn = document.getElementById('runBtn');
+    const saveBtn = document.getElementById('saveBtn');
+
+    function readForm() {
+      const out = {};
+      for (const key of KEYS) {
+        const el = document.getElementById(key);
+        if (el) out[key] = el.value;
+      }
+      return out;
+    }
+
+    function fillForm(cfg) {
+      for (const key of KEYS) {
+        const el = document.getElementById(key);
+        if (el && cfg[key] != null) el.value = cfg[key];
+      }
+    }
+
+    function setStatus(phase, text) {
+      statusEl.className = 'status ' + (phase || 'idle');
+      statusValue.textContent = text;
+    }
+
+    function setLogs(lines) {
+      logEl.textContent = (lines || []).join('\n');
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    async function loadConfig() {
+      const res = await fetch('/api/config');
+      const cfg = await res.json();
+      fillForm(cfg);
+    }
+
+    async function saveConfig() {
+      saveBtn.disabled = true;
+      try {
+        const res = await fetch('/api/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(readForm()),
+        });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || 'Save failed');
+        setStatus('ok', 'Saved to .env');
+      } catch (err) {
+        setStatus('bad', String(err.message || err));
+      } finally {
+        saveBtn.disabled = false;
+      }
+    }
+
+    async function pollStatus() {
+      try {
+        const res = await fetch('/api/status');
+        const st = await res.json();
+        setLogs(st.logs || []);
+        if (st.running) {
+          runBtn.disabled = true;
+          setStatus('running', 'Running… ' + (st.formType || ''));
+          return;
+        }
+        runBtn.disabled = false;
+        if (st.phase === 'ok') {
+          const r = st.result || {};
+          setStatus('ok', `PASS — ${r.passed || 0}/${r.total || 0} · ${r.formType || st.formType || ''}`);
+        } else if (st.phase === 'bad') {
+          setStatus('bad', st.error || 'Failed');
+        } else if (st.phase === 'idle' && !st.finishedAt) {
+          setStatus('idle', 'Idle — edit config, then Run');
+        }
+      } catch (_) {}
+    }
+
+    async function runFlow() {
+      runBtn.disabled = true;
+      setStatus('running', 'Starting headed run…');
+      try {
+        const res = await fetch('/api/run', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(readForm()),
+        });
+        const data = await res.json();
+        if (data.alreadyRunning) {
+          setStatus('running', 'Already running');
+        } else if (!res.ok) {
+          setStatus('bad', data.error || 'Could not start');
+          runBtn.disabled = false;
+        }
+      } catch (err) {
+        setStatus('bad', String(err.message || err));
+        runBtn.disabled = false;
+      }
+    }
+
+    saveBtn.addEventListener('click', saveConfig);
+    runBtn.addEventListener('click', runFlow);
+    loadConfig().then(pollStatus);
+    setInterval(pollStatus, 1500);
+  </script>
+</body>
+</html>

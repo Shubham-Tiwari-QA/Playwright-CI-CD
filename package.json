@@ -52,7 +52,11 @@
     "crm-order:packages": "node scripts/crm-order/fetch-crm-packages.js",
     "crm-order:button": "node scripts/crm-order/button-server.js",
     "crm-order:button:install": "powershell -ExecutionPolicy Bypass -File scripts/setup-crm-order-button-task.ps1",
-    "crm-order:button:watch": "powershell -ExecutionPolicy Bypass -File scripts/crm-order/keep-button-alive.ps1",
+    "crm-order:button:watch": "powershell -ExecutionPolicy Bypass -File scripts/crm-order/keep-button-alive.ps1",    "test:user-preference": "node ./scripts/playwright-safe.js test tests/stagelearn/user-preference.spec.js --project=chromium",
+    "test:user-preference:headed": "node ./scripts/playwright-safe.js test tests/stagelearn/user-preference.spec.js --project=chromium --headed",
+    "user-preference:button": "node scripts/user-preference/button-server.js",
+    "user-preference:button:watch": "cmd /c scripts\\user-preference\\keep-button-alive.cmd",
+
     "browsers:install": "node scripts/playwright-safe.js install chromium"
   },
   "keywords": [],
