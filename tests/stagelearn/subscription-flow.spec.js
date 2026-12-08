@@ -28,9 +28,13 @@ test.describe('Subscription flow: buy → batch → teacher @stagelearn @subscri
   test(`Phone ${config.phone10} / ${config.packageText}`, async ({ page }) => {
     assertRequired(config);
 
+    // Button ticks are the only source of truth — never force extra steps.
     let doBuy = config.doBuy && !config.skipBuy;
     let doBatch = !!config.doBatch;
     let doAssign = !!config.doAssign;
+    const tickBuy = doBuy;
+    const tickBatch = doBatch;
+    const tickAssign = doAssign;
     // Always check first so existing numbers never hit payment by mistake.
     const autoCheck = config.autoCheckBatchAssign !== false;
 
@@ -43,7 +47,7 @@ test.describe('Subscription flow: buy → batch → teacher @stagelearn @subscri
     const wantedPackageId = config.packageId;
 
     console.log(
-      `Steps: buy=${doBuy} batch=${doBatch} assign=${doAssign} autoCheck=${autoCheck} pasted=${!!config.pastedPhone} | target=${config.target || 'stage'} forceTestTeacher=${!!config.forceTestTeacher} | phone=${wantedPhone} package="${wantedPackage}" id=${wantedPackageId || '-'}`
+      `Ticks: buy=${tickBuy} batch=${tickBatch} assign=${tickAssign} | autoCheck=${autoCheck} pasted=${!!config.pastedPhone} | target=${config.target || 'stage'} forceTestTeacher=${!!config.forceTestTeacher} | phone=${wantedPhone} package="${wantedPackage}" id=${wantedPackageId || '-'}`
     );
     console.log(`Admin: ${config.adminBase || config.loginUrl}`);
 
@@ -63,12 +67,13 @@ test.describe('Subscription flow: buy → batch → teacher @stagelearn @subscri
                 : ' | Create Batch pending')
           );
           // Existing sub → NEVER payment/buy (flow mistake guard).
+          // Batch/Assign sirf tabhi jab user ne tick kiya ho.
           if (doBuy) {
             console.log('Payment/Buy SKIP — subscription already exists');
           }
           doBuy = false;
-          doBatch = true;
-          doAssign = true;
+          doBatch = tickBatch;
+          doAssign = tickAssign;
           if (lookup.packageId && !config.packageId) {
             config.packageId = lookup.packageId;
           }
@@ -82,17 +87,23 @@ test.describe('Subscription flow: buy → batch → teacher @stagelearn @subscri
               `Phone ${wantedPhone} pe subscription nahi mili. Pehle Generate+Payment tick se buy karo, ya sahi number daalo.`
             );
           }
-          // New number path only: buy then batch+assign
-          doBatch = true;
-          doAssign = true;
+          // Naya number: buy chalega; batch/assign sirf ticks ke hisaab se.
+          doBatch = tickBatch;
+          doAssign = tickAssign;
         }
       });
     }
 
-    expect(
-      doBuy || doBatch || doAssign,
-      'Koi step nahi — Subscription / Batch / Assign mein se kam se kam ek chahiye'
-    ).toBeTruthy();
+    console.log(
+      `Will run: buy=${doBuy} batch=${doBatch} assign=${doAssign} (only ticked steps)`
+    );
+
+    if (!doBuy && !doBatch && !doAssign) {
+      console.log(
+        'Koi runnable step nahi — ticks off / subscription already exists. PASS (nothing to do).'
+      );
+      return;
+    }
 
     let didBuy = false;
 
@@ -114,8 +125,20 @@ test.describe('Subscription flow: buy → batch → teacher @stagelearn @subscri
         await buy.assertPaymentSaved();
         didBuy = true;
         console.log(
-          `Subscription done: phone=${config.phone10} package="${config.packageText}" id=${config.packageId || '-'}`
+          `Subscription/order done: phone=${config.phone10} package="${config.packageText}" id=${config.packageId || '-'}`
         );
+
+        // Physical / Annual kits are NOT live-class subscriptions — batch/assign would break.
+        const kitLike = /kit|skill\s*booster|annual\s*kit|physical\s*kit|learning\s*kit/i.test(
+          String(config.packageText || '')
+        ) || /kits/i.test(String(config.packageFilter || ''));
+        if (kitLike && (doBatch || doAssign)) {
+          console.log(
+            'Kit package detected — skipping Create Batch / Assign Teacher (no live_class subscription)'
+          );
+          doBatch = false;
+          doAssign = false;
+        }
       });
     } else {
       console.log('Subscription (Buy) skipped — already exists / tick off');
