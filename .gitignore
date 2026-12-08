@@ -7,6 +7,8 @@ node_modules/
 /test-results-crm-order/
 /test-results-session-flow/
 /test-results-subscription-flow/
+/test-results-user-preference/
+/playwright-report-user-preference/
 /playwright-report/
 /playwright-report-demo/
 /playwright-report-storefront/
@@ -45,6 +47,7 @@ jmeter.log
 /logs/crm-order-button/
 /logs/subscription-flow-button/
 /logs/session-flow-button/
+/logs/user-preference-button/
 
 # Local one-off probe scripts
 /scripts/subscription-flow/_*.js

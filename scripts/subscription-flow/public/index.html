@@ -171,8 +171,17 @@
       gap: 10px;
       margin: 4px 0 0;
       font-size: 0.92rem;
+      cursor: pointer;
+      user-select: none;
     }
-    .check input { width: auto; }
+    .check input {
+      width: auto;
+      height: 18px;
+      min-width: 18px;
+      cursor: pointer;
+      accent-color: #0d9488;
+      pointer-events: auto;
+    }
     .tabs {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -397,8 +406,8 @@
               <input id="BUY_OFFLINE_STUDENT_CLASS" name="BUY_OFFLINE_STUDENT_CLASS" />
             </div>
             <div class="field">
-              <label for="BUY_OFFLINE_PACKAGE_FILTER">Package filter tab</label>
-              <input id="BUY_OFFLINE_PACKAGE_FILTER" name="BUY_OFFLINE_PACKAGE_FILTER" />
+              <label for="BUY_OFFLINE_PACKAGE_FILTER">Package filter tab (All = kits + live)</label>
+              <input id="BUY_OFFLINE_PACKAGE_FILTER" name="BUY_OFFLINE_PACKAGE_FILTER" placeholder="All" />
             </div>
             <div class="field">
               <label for="BUY_OFFLINE_AMOUNT">Amount</label>
@@ -528,9 +537,14 @@
         </details>
 
         <div class="actions">
-          <button id="saveBtn" type="button">Save to .env</button>
+          <button id="saveBtn" type="button">Save details</button>
           <button id="runBtn" type="button">Create / Run Flow</button>
         </div>
+        <label class="check" style="margin:10px 0 0;display:flex;align-items:center;gap:8px;">
+          <input type="checkbox" id="keepLastSaved" checked />
+          <span>Stage + Live alag-alag save — har tab ki apni last details</span>
+        </label>
+        <p id="lastSavedNote" class="email-hint" style="margin-top:8px;">No local save yet — Stage/Live pe Save details dabao.</p>
         <div style="margin-top:10px;display:grid;grid-template-columns:1fr 1fr;gap:10px;">
           <button id="unlockBtn" type="button" style="padding:10px 12px;font-size:0.9rem;background:#334155;">Unlock if stuck</button>
           <button id="healthBtn" type="button" style="padding:10px 12px;font-size:0.9rem;background:#334155;">Check server</button>
@@ -613,8 +627,27 @@
       document.getElementById('FLOW_SKIP_BUY').value = tickBuy.checked ? '0' : '1';
     }
 
+    function ticksSnapshot() {
+      return {
+        buy: !!tickBuy.checked,
+        batch: !!tickBatch.checked,
+        assign: !!tickAssign.checked,
+      };
+    }
+
     [tickBuy, tickBatch, tickAssign].forEach((el) => {
-      el.addEventListener('change', syncTicksToHidden);
+      el.addEventListener('click', (e) => {
+        // Keep native toggle; stop details/summary from eating the click.
+        e.stopPropagation();
+      });
+      el.addEventListener('change', () => {
+        syncTicksToHidden();
+        const t = ticksSnapshot();
+        setStatus(
+          'idle',
+          `Ticks → Payment:${t.buy ? 'ON' : 'off'} · Batch:${t.batch ? 'ON' : 'off'} · Assign:${t.assign ? 'ON' : 'off'}`
+        );
+      });
     });
     syncTicksToHidden();
 
@@ -717,9 +750,132 @@
     const emailDraftEl = document.getElementById('emailDraft');
     const emailAddBtn = document.getElementById('emailAddBtn');
     const emailHiddenEl = document.getElementById('SUB_FLOW_EMAIL_TO');
-    const EMAIL_STORE_KEY = 'subFlowReportEmails';
+    const EMAIL_STORE_KEY = 'subFlowReportEmailsByTarget';
+    const LAST_SAVED_KEY = 'subFlowLastSavedByTarget';
+    const LAST_SAVED_LEGACY = 'subFlowLastSavedDetails';
+    const KEEP_LAST_KEY = 'subFlowKeepLastSaved';
+    const lastSavedNote = document.getElementById('lastSavedNote');
+    const keepLastSavedEl = document.getElementById('keepLastSaved');
     let reportEmails = [];
     let emailsHydrated = false;
+
+    try {
+      const keep = localStorage.getItem(KEEP_LAST_KEY);
+      if (keep === '0') keepLastSavedEl.checked = false;
+    } catch (_) {}
+    keepLastSavedEl.addEventListener('change', () => {
+      try {
+        localStorage.setItem(KEEP_LAST_KEY, keepLastSavedEl.checked ? '1' : '0');
+      } catch (_) {}
+    });
+
+    function normalizeTarget(target) {
+      const t = String(target || 'stage').toLowerCase();
+      return t === 'prod' || t === 'live' || t === 'production' ? 'prod' : 'stage';
+    }
+
+    function targetLabel(target) {
+      return normalizeTarget(target) === 'prod' ? 'Live' : 'Stage';
+    }
+
+    function readAllLastSaved() {
+      try {
+        const raw = localStorage.getItem(LAST_SAVED_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') return parsed;
+        }
+      } catch (_) {}
+      // Migrate old single snapshot → current/default stage bucket.
+      try {
+        const legacy = localStorage.getItem(LAST_SAVED_LEGACY);
+        if (legacy) {
+          const one = JSON.parse(legacy);
+          if (one && one.data) {
+            const t = normalizeTarget(one.data.FLOW_TARGET || 'stage');
+            const map = { stage: null, prod: null };
+            map[t] = one;
+            localStorage.setItem(LAST_SAVED_KEY, JSON.stringify(map));
+            return map;
+          }
+        }
+      } catch (_) {}
+      return { stage: null, prod: null };
+    }
+
+    function readLastSaved(target) {
+      const t = normalizeTarget(target || currentTarget());
+      const map = readAllLastSaved();
+      const parsed = map[t];
+      if (!parsed || typeof parsed !== 'object' || !parsed.data) return null;
+      if (parsed.data.SUB_FLOW_EMAIL_TO != null) {
+        parsed.data.SUB_FLOW_EMAIL_TO = normalizeEmailList(
+          parsed.data.SUB_FLOW_EMAIL_TO
+        ).join(', ');
+      }
+      return parsed;
+    }
+
+    function writeLastSaved(data, target) {
+      const t = normalizeTarget(
+        target || (data && data.FLOW_TARGET) || currentTarget()
+      );
+      const payload = {
+        savedAt: new Date().toISOString(),
+        target: t,
+        data: { ...data, FLOW_TARGET: t },
+      };
+      const map = readAllLastSaved();
+      map[t] = payload;
+      try {
+        localStorage.setItem(LAST_SAVED_KEY, JSON.stringify(map));
+      } catch (_) {}
+      // Emails also per-target
+      try {
+        const emailMap = readEmailMap();
+        emailMap[t] = normalizeEmailList(payload.data.SUB_FLOW_EMAIL_TO || '').join(', ');
+        localStorage.setItem(EMAIL_STORE_KEY, JSON.stringify(emailMap));
+      } catch (_) {}
+      updateLastSavedNote();
+      return payload;
+    }
+
+    function readEmailMap() {
+      try {
+        const raw = localStorage.getItem(EMAIL_STORE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+          // legacy plain string → stage
+          if (typeof parsed === 'string' || Array.isArray(parsed)) {
+            return { stage: String(raw), prod: '' };
+          }
+        }
+        // legacy key was plain comma list
+        const legacy = localStorage.getItem('subFlowReportEmails');
+        if (legacy) return { stage: legacy, prod: legacy };
+      } catch (_) {
+        try {
+          const legacy = localStorage.getItem('subFlowReportEmails');
+          if (legacy) return { stage: legacy, prod: legacy };
+        } catch (_) {}
+      }
+      return { stage: '', prod: '' };
+    }
+
+    function updateLastSavedNote() {
+      if (!lastSavedNote) return;
+      const map = readAllLastSaved();
+      const stageAt = map.stage && map.stage.savedAt
+        ? new Date(map.stage.savedAt).toLocaleString()
+        : '—';
+      const liveAt = map.prod && map.prod.savedAt
+        ? new Date(map.prod.savedAt).toLocaleString()
+        : '—';
+      const active = targetLabel(currentTarget());
+      lastSavedNote.textContent =
+        `Stage saved: ${stageAt} · Live saved: ${liveAt} · Active tab: ${active}`;
+    }
 
     function normalizeEmailList(raw) {
       return String(raw || '')
@@ -735,23 +891,38 @@
 
     function persistEmailsLocal() {
       try {
-        localStorage.setItem(EMAIL_STORE_KEY, reportEmails.join(', '));
+        const map = readEmailMap();
+        map[normalizeTarget(currentTarget())] = reportEmails.join(', ');
+        localStorage.setItem(EMAIL_STORE_KEY, JSON.stringify(map));
       } catch (_) {}
       syncEmailsToHidden();
     }
 
     async function persistEmailsServer() {
       persistEmailsLocal();
+      // Keep current target snapshot emails in sync without wiping the other tab.
+      try {
+        const t = currentTarget();
+        const existing = readLastSaved(t);
+        const data = { ...(existing && existing.data ? existing.data : {}), ...readForm() };
+        data.SUB_FLOW_EMAIL_TO = reportEmails.join(', ');
+        data.FLOW_TARGET = t;
+        writeLastSaved(data, t);
+      } catch (_) {}
       try {
         await fetch('/api/config', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ SUB_FLOW_EMAIL_TO: reportEmails.join(', ') }),
+          body: JSON.stringify({
+            FLOW_TARGET: currentTarget(),
+            SUB_FLOW_EMAIL_TO: reportEmails.join(', '),
+          }),
         });
       } catch (_) {}
     }
 
     function renderEmailChips() {
+      reportEmails = normalizeEmailList(reportEmails.join(', '));
       emailChipsEl.innerHTML = '';
       reportEmails.forEach((email, idx) => {
         const chip = document.createElement('span');
@@ -787,30 +958,20 @@
 
     /**
      * Emails stay until user hits ×.
-     * Prefer .env list; else browser store; never wipe a non-empty UI list with empty config.
+     * Per-target list — Stage/Live do not share chips.
      */
-    function setReportEmailsFromConfig(raw) {
+    function setReportEmailsFromConfig(raw, target) {
+      const t = normalizeTarget(target || currentTarget());
       const fromCfg = normalizeEmailList(raw);
-      let fromLocal = [];
-      try {
-        fromLocal = normalizeEmailList(localStorage.getItem(EMAIL_STORE_KEY) || '');
-      } catch (_) {}
-
       if (fromCfg.length) {
-        // Merge so local-only adds are not lost if server is slightly stale.
-        const merged = normalizeEmailList([...fromCfg, ...fromLocal].join(', '));
-        reportEmails = merged;
-      } else if (reportEmails.length) {
-        // Keep current chips (user already added; config empty — do not clear).
-      } else if (fromLocal.length) {
-        reportEmails = fromLocal;
+        reportEmails = fromCfg;
       } else {
-        reportEmails = [];
+        const map = readEmailMap();
+        reportEmails = normalizeEmailList(map[t] || '');
       }
       emailsHydrated = true;
       renderEmailChips();
-      // Keep .env in sync with the resolved lasting list.
-      if (reportEmails.length) persistEmailsServer();
+      persistEmailsLocal();
     }
 
     emailAddBtn.addEventListener('click', () => {
@@ -854,12 +1015,63 @@
         const el = document.getElementById(k);
         if (el && cfg[k] != null) el.value = cfg[k];
       });
-      setReportEmailsFromConfig(cfg.SUB_FLOW_EMAIL_TO || '');
+      setReportEmailsFromConfig(cfg.SUB_FLOW_EMAIL_TO || '', cfg.FLOW_TARGET || currentTarget());
       tickBuy.checked = cfg.FLOW_DO_BUY !== '0' && cfg.FLOW_SKIP_BUY !== '1';
       tickBatch.checked = cfg.FLOW_DO_BATCH !== '0';
       tickAssign.checked = cfg.FLOW_DO_ASSIGN !== '0';
       syncTicksToHidden();
       syncTargetUi(cfg.FLOW_TARGET || 'stage');
+      updateLastSavedNote();
+    }
+
+    /** Server .env + per-target last Save — Stage/Live snapshots stay separate. */
+    function mergeWithLastSaved(serverCfg, target) {
+      const base = { ...(serverCfg || {}) };
+      const t = normalizeTarget(target || base.FLOW_TARGET || currentTarget());
+      const last = readLastSaved(t);
+      updateLastSavedNote();
+      if (!keepLastSavedEl.checked || !last || !last.data) {
+        return { ...base, FLOW_TARGET: t, ...(TARGET_URLS[t] || {}) };
+      }
+      const merged = {
+        ...base,
+        ...last.data,
+        FLOW_TARGET: t,
+        ...(TARGET_URLS[t] || {}),
+      };
+      if (last.data.SUB_FLOW_EMAIL_TO != null && String(last.data.SUB_FLOW_EMAIL_TO).trim() !== '') {
+        merged.SUB_FLOW_EMAIL_TO = normalizeEmailList(last.data.SUB_FLOW_EMAIL_TO).join(', ');
+      } else {
+        const map = readEmailMap();
+        merged.SUB_FLOW_EMAIL_TO = normalizeEmailList(
+          map[t] || base.SUB_FLOW_EMAIL_TO || ''
+        ).join(', ');
+      }
+      return merged;
+    }
+
+    async function switchTarget(nextTarget) {
+      const next = normalizeTarget(nextTarget);
+      const prev = currentTarget();
+      if (next === prev) {
+        applyTarget(next);
+        return;
+      }
+      // Auto-park current tab details before leaving.
+      writeLastSaved(readForm(), prev);
+      const serverRes = await fetch('/api/config').then((r) => r.json()).catch(() => ({}));
+      const merged = mergeWithLastSaved(
+        { ...serverRes, FLOW_TARGET: next, ...(TARGET_URLS[next] || {}) },
+        next
+      );
+      fillForm(merged);
+      await Promise.all([loadPackages(merged), loadTestTeachers(merged)]);
+      setStatus(
+        'idle',
+        next === 'prod'
+          ? 'Live tab · is tab ki apni saved details loaded'
+          : 'Stage tab · is tab ki apni saved details loaded'
+      );
     }
 
     function currentTarget() {
@@ -965,11 +1177,15 @@
 
     document.getElementById('tabStage').addEventListener('click', () => {
       if (uiBusy) return;
-      applyTarget('stage');
+      switchTarget('stage').catch((err) => {
+        setStatus('bad', String(err && err.message ? err.message : err));
+      });
     });
     document.getElementById('tabProd').addEventListener('click', () => {
       if (uiBusy) return;
-      applyTarget('prod');
+      switchTarget('prod').catch((err) => {
+        setStatus('bad', String(err && err.message ? err.message : err));
+      });
     });
 
     genPhoneBtn.addEventListener('click', () => {
@@ -984,17 +1200,18 @@
       setStatus('idle', 'Naya phone — Payment + Batch + Assign');
     });
 
-    // Manual / paste phone → payment OFF; check → batch → assign only
+    // Manual / paste phone → sirf Payment OFF. Batch/Assign ticks mat chhedo (user click pe rahenge).
     function markExistingPhoneMode() {
       document.getElementById('FLOW_PASTED_PHONE').value = '1';
-      tickBuy.checked = false;
-      tickBatch.checked = true;
-      tickAssign.checked = true;
-      syncTicksToHidden();
-      setStatus(
-        'idle',
-        'Existing number — Payment skip · check → batch → teacher assign'
-      );
+      if (tickBuy.checked) {
+        tickBuy.checked = false;
+        syncTicksToHidden();
+        const t = ticksSnapshot();
+        setStatus(
+          'idle',
+          `Existing number — Payment auto-off · Batch:${t.batch ? 'ON' : 'off'} · Assign:${t.assign ? 'ON' : 'off'}`
+        );
+      }
     }
     document.getElementById('FLOW_PHONE').addEventListener('input', markExistingPhoneMode);
     document.getElementById('FLOW_PHONE').addEventListener('paste', () => {
@@ -1096,13 +1313,15 @@
     async function loadConfig() {
       const res = await fetch('/api/config');
       const data = await res.json();
-      fillForm(data);
-      await Promise.all([loadPackages(data), loadTestTeachers(data)]);
+      const t = normalizeTarget(data.FLOW_TARGET || 'stage');
+      const merged = mergeWithLastSaved(data, t);
+      fillForm(merged);
+      await Promise.all([loadPackages(merged), loadTestTeachers(merged)]);
       setStatus(
         'idle',
-        currentTarget() === 'prod'
-          ? 'Production ready · packages + ACTIVE Test teachers. Create dabao.'
-          : 'Ready. Package/track list se choose karke Run.'
+        t === 'prod'
+          ? 'Live ready · is tab ki saved details loaded'
+          : 'Stage ready · is tab ki saved details loaded'
       );
     }
 
@@ -1183,17 +1402,31 @@
 
     saveBtn.addEventListener('click', async () => {
       saveBtn.disabled = true;
-      setStatus('running', 'Saving to .env…');
+      setStatus('running', 'Saving details…');
       try {
+        const form = readForm();
         const res = await fetch('/api/config', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(readForm()),
+          body: JSON.stringify(form),
         });
         const data = await res.json();
         if (!res.ok || !data.ok) throw new Error(data.error || 'Save failed');
-        setStatus('ok', 'Saved to .env');
-        appendLog('Saved config at ' + new Date().toLocaleString());
+        writeLastSaved(form, currentTarget());
+        keepLastSavedEl.checked = true;
+        try {
+          localStorage.setItem(KEEP_LAST_KEY, '1');
+        } catch (_) {}
+        setStatus(
+          'ok',
+          targetLabel(currentTarget()) + ' details saved (Stage/Live alag)'
+        );
+        appendLog(
+          'Saved ' +
+            targetLabel(currentTarget()) +
+            ' details at ' +
+            new Date().toLocaleString()
+        );
       } catch (err) {
         setStatus('bad', String(err && err.message ? err.message : err));
       } finally {
@@ -1236,10 +1469,13 @@
       appendLog('Started at ' + new Date().toLocaleString());
 
       try {
+        const form = readForm();
+        // Run pe bhi current tab snapshot update (Stage/Live alag).
+        writeLastSaved(form, currentTarget());
         const res = await fetch('/api/run', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(readForm()),
+          body: JSON.stringify(form),
         });
         const data = await res.json();
         if (!res.ok || data.ok === false) {
