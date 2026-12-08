@@ -105,8 +105,7 @@ const DEFAULTS = {
   BUY_OFFLINE_REFERRED_BY: 'School',
   BUY_OFFLINE_STUDENT_NAME: 'Child automation',
   BUY_OFFLINE_STUDENT_CLASS: 'Class 1',
-  // All = kits + live + addons (Live Classes tab pe kit nahi milte)
-  BUY_OFFLINE_PACKAGE_FILTER: 'All',
+  BUY_OFFLINE_PACKAGE_FILTER: 'Live Classes',
   BUY_OFFLINE_AMOUNT: '100',
   BUY_OFFLINE_AGENT_VALUE: '521',
   BUY_OFFLINE_AGENT_NAME: 'Shubham Tiwari',

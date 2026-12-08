@@ -274,98 +274,6 @@ class BuyOfflinePage {
     });
   }
 
-  /**
-   * Buy Offline filter chips: All / Live Classes / Kits / …
-   * Kits Live Classes pe nahi aate — default All, then search.
-   */
-  async clickPackageTab(tabName) {
-    const name = String(tabName || 'All').trim() || 'All';
-    const btn = this.page
-      .locator('#second')
-      .getByRole('button', { name: new RegExp(`^${escapeRegExp(name)}$`, 'i') })
-      .or(this.page.getByRole('button', { name: new RegExp(`^${escapeRegExp(name)}$`, 'i') }))
-      .first();
-    if (await btn.isVisible({ timeout: 3000 }).catch(() => false)) {
-      await btn.click();
-      await this.page.waitForTimeout(500);
-      return true;
-    }
-    // Some UIs use <a> / tab links instead of buttons.
-    const link = this.page
-      .locator('#second a, #second .nav-link, #second .btn')
-      .filter({ hasText: new RegExp(`^\\s*${escapeRegExp(name)}\\s*$`, 'i') })
-      .first();
-    if (await link.isVisible({ timeout: 2000 }).catch(() => false)) {
-      await link.click();
-      await this.page.waitForTimeout(500);
-      return true;
-    }
-    return false;
-  }
-
-  async searchPackages(wantName) {
-    const search = this.page.locator('#search-input');
-    await expect(search, 'Package search box missing').toBeVisible({ timeout: 10000 });
-    await search.click();
-    await search.fill('');
-    const q = String(wantName || '').trim();
-    if (q) {
-      await search.fill(q);
-      await search.press('Enter').catch(() => {});
-    }
-    await this.page.waitForTimeout(900);
-  }
-
-  async selectPackageFilterAndSearch(wantName) {
-    const preferred = String(this.config.packageFilter || 'All').trim() || 'All';
-    // Always prefer All for kits/addons; still honour explicit Live Classes / Kits if set.
-    const order = [/^\s*all\s*$/i.test(preferred) ? 'All' : preferred, 'All', 'Kits', 'Live Classes'];
-    const tried = new Set();
-    for (const tab of order) {
-      const key = tab.toLowerCase();
-      if (tried.has(key)) continue;
-      tried.add(key);
-      if (await this.clickPackageTab(tab)) break;
-    }
-    await this.searchPackages(wantName);
-  }
-
-  async findPackageCard(wantId, wantName) {
-    const nameRe = wantName ? new RegExp(escapeRegExp(wantName), 'i') : null;
-
-    if (wantId) {
-      const byId = this.page.locator(`#package-all-${wantId}`);
-      if (await byId.count()) {
-        // May be in DOM but hidden under wrong filter — still prefer if visible/attached.
-        if (await byId.isVisible().catch(() => false)) return byId;
-        // Attached but hidden: caller will switch to All and retry.
-        if (await byId.isAttached().catch(() => false)) {
-          // Try force-scroll; if still not visible return null so All retry runs.
-          await byId.scrollIntoViewIfNeeded().catch(() => {});
-          if (await byId.isVisible().catch(() => false)) return byId;
-        }
-      }
-    }
-
-    if (nameRe) {
-      const matches = this.page.locator('#second .eq-panel.package').filter({ hasText: nameRe });
-      const count = await matches.count();
-      for (let i = 0; i < count; i += 1) {
-        const candidate = matches.nth(i);
-        if (await candidate.isVisible().catch(() => false)) return candidate;
-      }
-    }
-
-    // Last resort: any visible card whose id attribute matches.
-    if (wantId) {
-      const byAttr = this.page
-        .locator(`#second .eq-panel.package[id="package-all-${wantId}"], #second [data-package-id="${wantId}"]`)
-        .first();
-      if (await byAttr.isVisible().catch(() => false)) return byAttr;
-    }
-    return null;
-  }
-
   async fillStudentAndPackage() {
     if (
       /\/user_profile/i.test(this.page.url()) ||
@@ -428,30 +336,50 @@ class BuyOfflinePage {
     await this.openPackageTab();
     await expect(this.page.locator('#search-input')).toBeVisible({ timeout: 15000 });
 
+    const liveFilter = this.page.getByRole('button', {
+      name: new RegExp(`^${this.config.packageFilter || 'Live Classes'}$`, 'i'),
+    });
+    if (await liveFilter.isVisible().catch(() => false)) {
+      await liveFilter.click();
+      await this.page.waitForTimeout(400);
+    }
+
     const wantId = String(this.config.packageId || '').trim();
     const wantName = String(this.config.packageText || '').trim();
-    // Kits Live Classes tab pe nahi milte — All pe click + search.
-    await this.selectPackageFilterAndSearch(wantName);
+    const search = this.page.locator('#search-input');
+    if (await search.isVisible().catch(() => false)) {
+      await search.fill(wantName);
+      await this.page.waitForTimeout(900);
+    }
 
-    // DOM keeps hidden/filtered cards; prefer #package-all-{id}, else any visible match.
-    let packageCard = await this.findPackageCard(wantId, wantName);
-    if (!packageCard) {
-      // Retry: force All + search again (kit / addon path).
-      console.log('Package not visible — clicking All + search (kit path)');
-      await this.clickPackageTab('All');
-      await this.searchPackages(wantName || wantId);
-      packageCard = await this.findPackageCard(wantId, wantName);
-    }
-    if (!packageCard && wantId) {
-      // Id exists in DOM under All but may still be CSS-hidden — force click path.
-      const attached = this.page.locator(`#package-all-${wantId}`);
-      if (await attached.count()) {
-        packageCard = attached;
-        console.log(`Using attached #package-all-${wantId} (force)`);
+    // DOM keeps hidden kit cards; never use .first() on all panels.
+    // Prefer #package-all-{id}, else visible Live Class / (1-1) card by name.
+    let packageCard;
+    if (wantId) {
+      packageCard = this.page.locator(`#package-all-${wantId}`);
+      await expect(
+        packageCard,
+        `Package id ${wantId} (#package-all-${wantId}) not in Buy Offline list`
+      ).toBeAttached({ timeout: 20000 });
+    } else {
+      const nameRe = new RegExp(escapeRegExp(wantName), 'i');
+      const visibleLive = this.page
+        .locator('#second .eq-panel.package')
+        .filter({ hasText: nameRe })
+        .filter({ hasText: /Live Class|\(1-1\)/i });
+      packageCard = visibleLive.first();
+      // Pick first truly visible match.
+      const count = await visibleLive.count();
+      for (let i = 0; i < count; i += 1) {
+        const candidate = visibleLive.nth(i);
+        if (await candidate.isVisible().catch(() => false)) {
+          packageCard = candidate;
+          break;
+        }
       }
-    }
-    if (!packageCard) {
-      throw new Error(`Package not listed after All+search: ${wantName || wantId}`);
+      await expect(packageCard, `Package not listed: ${wantName}`).toBeVisible({
+        timeout: 20000,
+      });
     }
 
     await packageCard.scrollIntoViewIfNeeded().catch(() => {});
@@ -500,139 +428,36 @@ class BuyOfflinePage {
     await this.page.getByRole('link', { name: /Proceed to Payment/i }).click();
     await this.page.waitForTimeout(800);
 
-    // Kits / some packages: shipping modal OR direct Payment tab.
-    // Do NOT hard-fail if modal is missing — markShippedLocally handles both.
-    const shippingOrPay = await Promise.race([
-      this.page
-        .locator('#shippingAddressModal.in, #shippingAddressModal.show')
-        .first()
-        .waitFor({ state: 'visible', timeout: 12000 })
-        .then(() => 'shipping')
-        .catch(() => null),
-      this.page
-        .getByRole('link', { name: /^Payment$/i })
-        .waitFor({ state: 'visible', timeout: 12000 })
-        .then(() => 'payment')
-        .catch(() => null),
-      this.page
-        .locator('input.itemprice[placeholder="0.00"]:visible, input[placeholder="0.00"]:visible')
-        .first()
-        .waitFor({ state: 'visible', timeout: 12000 })
-        .then(() => 'amount')
-        .catch(() => null),
-    ]);
-    console.log(`After Proceed to Payment → ${shippingOrPay || 'unknown (will try shipping/payment helpers)'}`);
-  }
-
-  async fillShippingAddressFields(scope) {
-    const root = scope || this.page;
-    const cfg = this.config || {};
-    const fillIf = async (selector, value) => {
-      if (!value) return;
-      const nodes = root.locator(selector);
-      const count = await nodes.count();
-      for (let i = 0; i < count; i += 1) {
-        const node = nodes.nth(i);
-        const ok = await node
-          .evaluate((el) => {
-            if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
-              return false;
-            }
-            if (el.disabled || el.readOnly) return false;
-            const style = window.getComputedStyle(el);
-            if (style.display === 'none' || style.visibility === 'hidden') return false;
-            return true;
-          })
-          .catch(() => false);
-        if (!ok) continue;
-        await node.fill('');
-        await node.fill(String(value));
-        return;
-      }
-    };
-
-    // Kit shipping often requires real address fields (not only Shipped Locally).
-    await fillIf(
-      '#txtShippingName, #shipping_name, input[name="ShippingName"], input[placeholder*="Name" i]',
-      cfg.shipName || cfg.userName || 'Test automation'
-    );
-    await fillIf(
-      '#txtShippingPhone, #shipping_phone, input[name="ShippingPhone"], input[placeholder*="Phone" i], input[placeholder*="Mobile" i]',
-      cfg.shipPhone || cfg.phone10 || ''
-    );
-    await fillIf(
-      '#txtShippingEmail, #shipping_email, input[name="ShippingEmail"], input[placeholder*="Email" i]',
-      cfg.shipEmail || cfg.userEmail || 'automation@classmonitor.com'
-    );
-    await fillIf(
-      '#txtShippingAddress, #shipping_address, textarea[name="ShippingAddress"], textarea[placeholder*="Address" i], input[name="ShippingAddress"]',
-      cfg.shipAddress || cfg.location || 'Indore'
-    );
-    await fillIf(
-      '#txtShippingLocality, #shipping_locality, input[name="ShippingLocality"], input[placeholder*="Locality" i]',
-      cfg.shipLocality || cfg.location || 'Indore'
-    );
-    await fillIf(
-      '#txtShippingCity, #shipping_city, input[name="ShippingCity"], input[placeholder*="City" i]',
-      cfg.shipCity || cfg.location || 'Indore'
-    );
-    await fillIf(
-      '#txtShippingPincode, #shipping_pincode, #txtPincode, input[name="ShippingPincode"], input[placeholder*="Pin" i]',
-      cfg.shipPincode || '452001'
-    );
+    // Shipping Address modal often opens here — payment tab is blocked until it is saved.
+    await expect(
+      this.page.locator('#shippingAddressModal.in, #shippingAddressModal.show').first(),
+      'Shipping Address modal did not open after Proceed to Payment'
+    ).toBeVisible({ timeout: 25000 });
   }
 
   async markShippedLocally() {
     const modal = this.page.locator('#shippingAddressModal');
-    // Kits often need the modal; live class sometimes skips it.
-    const modalOpen = await modal
-      .waitFor({ state: 'visible', timeout: 8000 })
-      .then(() => true)
-      .catch(async () =>
-        modal
-          .evaluate((el) => el.classList.contains('in') || el.classList.contains('show'))
-          .catch(() => false)
-      );
+    const modalOpen = await modal.evaluate((el) => el.classList.contains('in') || el.classList.contains('show')).catch(() => false);
 
     if (modalOpen || (await modal.locator('#chkLocallyShipped').isVisible().catch(() => false))) {
-      console.log('Shipping modal open — Shipped Locally + address fields (kit-safe)');
-      const shipped = modal.locator('#chkLocallyShipped');
-      if (await shipped.isVisible().catch(() => false)) {
-        await shipped.check({ force: true });
-      }
-      await this.fillShippingAddressFields(modal);
-
+      await modal.locator('#chkLocallyShipped').check({ force: true });
       const saveBtn = modal
         .locator('button, a.btn, input[type="submit"]')
-        .filter({ hasText: /Save changes|Save|Submit/i })
+        .filter({ hasText: /Save changes/i })
         .first();
-      await expect(saveBtn, 'Save missing on Shipping Address modal').toBeVisible({
+      await expect(saveBtn, 'Save changes missing on Shipping Address modal').toBeVisible({
         timeout: 10000,
       });
       await saveBtn.click();
-
-      // Validation may keep modal open — retry once with address fill.
-      const stillOpen = await modal
-        .evaluate((el) => el.classList.contains('in') || el.classList.contains('show'))
-        .catch(() => false);
-      if (stillOpen) {
-        console.log('Shipping modal still open — refill address + save');
-        await this.fillShippingAddressFields(modal);
-        if (await shipped.isVisible().catch(() => false)) {
-          await shipped.check({ force: true });
-        }
-        await saveBtn.click();
-      }
-      await expect(modal).not.toHaveClass(/in|show/, { timeout: 20000 }).catch(() => {});
-    } else if (await this.page.locator('#chkLocallyShipped').isVisible().catch(() => false)) {
-      await this.page.locator('#chkLocallyShipped').check({ force: true });
-      await this.fillShippingAddressFields(this.page);
+      await expect(modal).not.toHaveClass(/in|show/, { timeout: 20000 });
+    } else {
+      const shipped = this.page.locator('#chkLocallyShipped').or(this.page.getByLabel(/Shipped Locally/i));
+      await expect(shipped.first()).toBeVisible({ timeout: 20000 });
+      await shipped.first().check({ force: true });
       const saveChanges = this.page.getByRole('button', { name: /Save changes/i });
       if (await saveChanges.isVisible().catch(() => false)) {
         await saveChanges.click();
       }
-    } else {
-      console.log('No shipping modal — continue to Payment (ok for some packages)');
     }
 
     // Move to Payment tab after shipping is saved.
@@ -783,20 +608,12 @@ class BuyOfflinePage {
   }
 
   async payOffline() {
-    // Close leftover shipping modal if it blocks Payment.
-    const modal = this.page.locator('#shippingAddressModal.in, #shippingAddressModal.show').first();
-    if (await modal.isVisible().catch(() => false)) {
-      await this.markShippedLocally();
-    }
-
     const paymentTab = this.page.getByRole('link', { name: /^Payment$/i });
     if (await paymentTab.isVisible().catch(() => false)) {
       await paymentTab.click().catch(() => {});
-      await this.page.waitForTimeout(600);
     }
 
     await this.selectCrmAgent();
-    // Live-class schedule only when that block is present (kits skip it).
     await this.fillLiveClassPreferenceIfAsked();
 
     // Skip hidden template rows like orderitems[undefined]['price'].
@@ -807,8 +624,8 @@ class BuyOfflinePage {
       .first();
     await expect(
       amount,
-      'Visible payment amount missing — package may not be selected (order item undefined). Kit: ensure All+search selected the card.'
-    ).toBeVisible({ timeout: 30000 });
+      'Visible payment amount missing — package may not be selected (order item undefined)'
+    ).toBeVisible({ timeout: 20000 });
     await amount.scrollIntoViewIfNeeded();
     await amount.click();
     await amount.fill(this.config.amount);
@@ -820,36 +637,22 @@ class BuyOfflinePage {
 
   async assertPaymentSaved() {
     await expect(this.page).not.toHaveURL(/\/login/i);
-
-    // Dismiss non-blocking toasts; fail only on real error popups.
     const errorPopup = this.page.locator('.swal2-popup.swal2-icon-error, .alert-danger').filter({
       hasText: /error|failed|required/i,
     });
-    if (await errorPopup.count()) {
-      const msg = await errorPopup.first().innerText().catch(() => 'payment error');
-      throw new Error(`Offline payment error: ${String(msg).replace(/\s+/g, ' ').trim()}`);
-    }
+    await expect(errorPopup).toHaveCount(0);
 
-    // Kits often land on orders / invoice; live class may show success toast.
-    const urlOk =
-      /confirmation|thank|success|order\/\d+|orders\/|invoice|subscription/i.test(
-        this.page.url()
-      );
+    // Do NOT treat still-on /offline/buy as success (false pass on live).
+    const urlOk = /confirmation|thank|success|order\/\d+|orders\//i.test(this.page.url());
     const confirmed = this.page
-      .getByText(
-        /payment\s*(saved|successful)|order\s*(created|placed|saved)|successfully|subscription\s*(created|saved)/i
-      )
+      .getByText(/payment\s*(saved|successful)|order\s*(created|placed|saved)|successfully/i)
       .or(this.page.locator('.swal2-success, .alert-success'))
       .first();
-    if (urlOk) {
-      console.log(`Payment saved (url): ${this.page.url()}`);
-      return;
-    }
+    if (urlOk) return;
     await expect(
       confirmed,
       'Offline payment did not show a success / order confirmation'
     ).toBeVisible({ timeout: 25000 });
-    console.log('Payment saved (success banner)');
   }
 }
 

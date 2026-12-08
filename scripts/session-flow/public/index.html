@@ -425,15 +425,10 @@
       </details>
 
       <div class="actions">
-        <button id="saveBtn" type="button">Save details</button>
+        <button id="saveBtn" type="button">Save</button>
         <button id="mailBtn" type="button">Send mail only</button>
         <button id="runBtn" type="button">Run Full Flow + Mail</button>
       </div>
-      <label class="check" style="margin:10px 0 0;display:flex;align-items:center;gap:8px;">
-        <input type="checkbox" id="keepLastSaved" checked />
-        <span>Stage + Live alag-alag save — har tab ki apni last details</span>
-      </label>
-      <div id="lastSavedNote" class="email-hint" style="margin-top:8px;">No local save yet — Stage/Live pe Save details dabao.</div>
 
       <div id="status" class="status">Loading…</div>
       <div class="meta" id="meta"></div>
@@ -514,160 +509,6 @@
     let emailRecipients = [];
     /** @type {{label:string,url:string}[]} */
     let extraLinks = [];
-    const LAST_SAVED_KEY = 'sessionFlowLastSavedByTarget';
-    const LAST_SAVED_LEGACY = 'sessionFlowLastSavedDetails';
-    const KEEP_LAST_KEY = 'sessionFlowKeepLastSaved';
-    const lastSavedNote = document.getElementById('lastSavedNote');
-    const keepLastSavedEl = document.getElementById('keepLastSaved');
-
-    try {
-      if (localStorage.getItem(KEEP_LAST_KEY) === '0') keepLastSavedEl.checked = false;
-    } catch (_) {}
-    keepLastSavedEl.addEventListener('change', () => {
-      try {
-        localStorage.setItem(KEEP_LAST_KEY, keepLastSavedEl.checked ? '1' : '0');
-      } catch (_) {}
-    });
-
-    function normalizeTarget(target) {
-      const t = String(target || 'stage').toLowerCase();
-      return t === 'prod' || t === 'live' || t === 'production' ? 'prod' : 'stage';
-    }
-
-    function targetLabel(target) {
-      return normalizeTarget(target) === 'prod' ? 'Live' : 'Stage';
-    }
-
-    function readAllLastSaved() {
-      try {
-        const raw = localStorage.getItem(LAST_SAVED_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && typeof parsed === 'object') return parsed;
-        }
-      } catch (_) {}
-      try {
-        const legacy = localStorage.getItem(LAST_SAVED_LEGACY);
-        if (legacy) {
-          const one = JSON.parse(legacy);
-          if (one && one.data) {
-            const t = normalizeTarget(
-              one.data.SESSION_FLOW_TARGET || one.data.FLOW_TARGET || 'stage'
-            );
-            const map = { stage: null, prod: null };
-            map[t] = one;
-            localStorage.setItem(LAST_SAVED_KEY, JSON.stringify(map));
-            return map;
-          }
-        }
-      } catch (_) {}
-      return { stage: null, prod: null };
-    }
-
-    function readLastSaved(target) {
-      const t = normalizeTarget(target || currentTarget());
-      const parsed = readAllLastSaved()[t];
-      return parsed && parsed.data ? parsed : null;
-    }
-
-    function updateLastSavedNote() {
-      if (!lastSavedNote) return;
-      const map = readAllLastSaved();
-      const stageAt = map.stage && map.stage.savedAt
-        ? new Date(map.stage.savedAt).toLocaleString()
-        : '—';
-      const liveAt = map.prod && map.prod.savedAt
-        ? new Date(map.prod.savedAt).toLocaleString()
-        : '—';
-      lastSavedNote.textContent =
-        `Stage saved: ${stageAt} · Live saved: ${liveAt} · Active: ${targetLabel(currentTarget())}`;
-    }
-
-    function writeLastSaved(data, target) {
-      const t = normalizeTarget(
-        target ||
-          (data && (data.SESSION_FLOW_TARGET || data.FLOW_TARGET)) ||
-          currentTarget()
-      );
-      const payload = {
-        savedAt: new Date().toISOString(),
-        target: t,
-        data: {
-          ...data,
-          SESSION_FLOW_TARGET: t,
-          FLOW_TARGET: t,
-        },
-      };
-      const map = readAllLastSaved();
-      map[t] = payload;
-      try {
-        localStorage.setItem(LAST_SAVED_KEY, JSON.stringify(map));
-      } catch (_) {}
-      updateLastSavedNote();
-      return payload;
-    }
-
-    function mergeWithLastSaved(serverCfg, target) {
-      const base = { ...(serverCfg || {}) };
-      const t = normalizeTarget(
-        target || base.SESSION_FLOW_TARGET || base.FLOW_TARGET || currentTarget()
-      );
-      const last = readLastSaved(t);
-      updateLastSavedNote();
-      const urls = TARGET_URLS[t] || {};
-      if (!keepLastSavedEl.checked || !last || !last.data) {
-        return {
-          ...base,
-          ...urls,
-          SESSION_FLOW_TARGET: t,
-          FLOW_TARGET: t,
-        };
-      }
-      const merged = {
-        ...base,
-        ...last.data,
-        ...urls,
-        SESSION_FLOW_TARGET: t,
-        FLOW_TARGET: t,
-      };
-      const rawMails =
-        last.data.SESSION_FLOW_EMAIL_TO ||
-        last.data.EMAIL_TO ||
-        base.SESSION_FLOW_EMAIL_TO ||
-        base.EMAIL_TO ||
-        '';
-      const emails = parseEmailBlob(rawMails)
-        .filter(isValidEmail)
-        .filter((e, i, arr) => arr.indexOf(e) === i);
-      merged.SESSION_FLOW_EMAIL_TO = emails.join(', ');
-      merged.EMAIL_TO = merged.SESSION_FLOW_EMAIL_TO;
-      if (last.data.SESSION_FLOW_EXTRA_LINKS != null) {
-        merged.SESSION_FLOW_EXTRA_LINKS = last.data.SESSION_FLOW_EXTRA_LINKS;
-      }
-      return merged;
-    }
-
-    function switchTarget(nextTarget) {
-      const next = normalizeTarget(nextTarget);
-      const prev = currentTarget();
-      if (next !== prev) {
-        writeLastSaved(formData(), prev);
-      }
-      const merged = mergeWithLastSaved(
-        {
-          SESSION_FLOW_TARGET: next,
-          FLOW_TARGET: next,
-          ...(TARGET_URLS[next] || {}),
-        },
-        next
-      );
-      fillForm(merged);
-      statusEl.className = 'status';
-      statusEl.textContent =
-        next === 'prod'
-          ? 'Live tab · is tab ki apni saved details'
-          : 'Stage tab · is tab ki apni saved details';
-    }
 
     function normalizeEmail(value) {
       return String(value || '').trim().toLowerCase();
@@ -689,9 +530,6 @@
     }
 
     function renderEmails() {
-      emailRecipients = parseEmailBlob(emailRecipients.join(', '))
-        .filter(isValidEmail)
-        .filter((e, i, arr) => arr.indexOf(e) === i);
       syncEmailHidden();
       emailListEl.innerHTML = '';
       if (!emailRecipients.length) {
@@ -924,8 +762,8 @@
       }
     }
 
-    document.getElementById('tabStage').addEventListener('click', () => switchTarget('stage'));
-    document.getElementById('tabProd').addEventListener('click', () => switchTarget('prod'));
+    document.getElementById('tabStage').addEventListener('click', () => syncTargetUi('stage'));
+    document.getElementById('tabProd').addEventListener('click', () => syncTargetUi('prod'));
     document.getElementById('SESSION_FLOW_LIVE_TEACHER_PHONE').addEventListener('change', () => {
       if (currentTarget() === 'prod') syncTargetUi('prod');
     });
@@ -938,11 +776,8 @@
           el.value = cfg[key];
         }
       }
-      // One list only — prefer SESSION_FLOW_EMAIL_TO; do not also append EMAIL_TO.
       const fromCfg = cfg.SESSION_FLOW_EMAIL_TO || cfg.EMAIL_TO || '';
-      emailRecipients = parseEmailBlob(fromCfg)
-        .filter(isValidEmail)
-        .filter((e, i, arr) => arr.indexOf(e) === i);
+      emailRecipients = parseEmailBlob(fromCfg).filter(isValidEmail);
       renderEmails();
       extraLinks = parseLinkBlob(cfg.SESSION_FLOW_EXTRA_LINKS || '');
       renderLinks();
@@ -1007,16 +842,9 @@
 
     saveBtn.addEventListener('click', async () => {
       try {
-        const form = formData();
-        await api('/api/config', { method: 'POST', body: JSON.stringify(form) });
-        writeLastSaved(form, currentTarget());
-        keepLastSavedEl.checked = true;
-        try {
-          localStorage.setItem(KEEP_LAST_KEY, '1');
-        } catch (_) {}
+        await api('/api/config', { method: 'POST', body: JSON.stringify(formData()) });
         statusEl.className = 'status ok';
-        statusEl.textContent =
-          targetLabel(currentTarget()) + ' details saved (Stage/Live alag)';
+        statusEl.textContent = 'Saved to .env';
       } catch (err) {
         statusEl.className = 'status bad';
         statusEl.textContent = String(err.message || err);
@@ -1048,11 +876,9 @@
         setBusy(true);
         statusEl.className = 'status run';
         statusEl.textContent = 'Starting full flow…';
-        const form = formData();
-        writeLastSaved(form, currentTarget());
         await api('/api/run', {
           method: 'POST',
-          body: JSON.stringify(form),
+          body: JSON.stringify(formData()),
         });
         await refresh();
       } catch (err) {
@@ -1070,8 +896,7 @@
     (async function init() {
       try {
         const cfg = await api('/api/config');
-        const t = normalizeTarget(cfg.SESSION_FLOW_TARGET || cfg.FLOW_TARGET || 'stage');
-        fillForm(mergeWithLastSaved(cfg, t));
+        fillForm(cfg);
         await refresh();
         setInterval(refresh, 2000);
       } catch (err) {

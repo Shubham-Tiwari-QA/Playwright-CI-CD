@@ -37,7 +37,7 @@ function loadBuyOfflineConfig() {
     // Prefer a 1-1 live class that still has Create-Batch tracks (not already Active).
     packageText: env('BUY_OFFLINE_PACKAGE', 'Mental Math - 30 sessions'),
     programHeading: env('BUY_OFFLINE_PROGRAM', 'Mental Math - 30 sessions'),
-    packageFilter: env('BUY_OFFLINE_PACKAGE_FILTER', 'All'),
+    packageFilter: env('BUY_OFFLINE_PACKAGE_FILTER', 'Live Classes'),
     amount: env('BUY_OFFLINE_AMOUNT', '1200'),
     agentValue: env('BUY_OFFLINE_AGENT_VALUE', '521'),
   };
