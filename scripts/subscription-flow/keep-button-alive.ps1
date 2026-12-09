@@ -1,15 +1,19 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  Keeps the Subscription Flow Button (port 5056) running forever.
-  Restarts node if the process exits or /api/health fails.
+  Keeps Subscription Flow Button (port 5056) alive forever.
+  No admin. Never kills foreign processes (avoids Access denied).
 #>
 $ErrorActionPreference = 'Continue'
 
 # this file → scripts/subscription-flow → project root
 $ProjectRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $Port = 5056
-$Node = (Get-Command node -ErrorAction Stop).Source
+$HealthUrl = "http://127.0.0.1:$Port/api/health"
+$Node = Join-Path ${env:ProgramFiles} 'nodejs\node.exe'
+if (-not (Test-Path $Node)) {
+  try { $Node = (Get-Command node -ErrorAction Stop).Source } catch { $Node = 'node' }
+}
 $ServerJs = Join-Path $ProjectRoot 'scripts\subscription-flow\button-server.js'
 $LogDir = Join-Path $ProjectRoot 'logs\subscription-flow-button'
 $LogFile = Join-Path $LogDir 'watchdog.log'
@@ -21,28 +25,23 @@ if (-not (Test-Path $ServerJs)) {
 
 function Write-Log([string]$msg) {
   $line = '[{0}] {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $msg
-  Add-Content -Path $LogFile -Value $line -Encoding UTF8
+  Add-Content -Path $LogFile -Value $line -Encoding UTF8 -ErrorAction SilentlyContinue
 }
 
 function Test-ButtonHealth {
   try {
-    $r = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/api/health" -UseBasicParsing -TimeoutSec 3
+    $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
+    if ($curl) {
+      & curl.exe -fsS --max-time 3 $HealthUrl 1>$null 2>$null
+      return ($LASTEXITCODE -eq 0)
+    }
+  } catch {}
+  try {
+    $r = Invoke-WebRequest -Uri $HealthUrl -UseBasicParsing -TimeoutSec 3
     return ($r.StatusCode -eq 200)
   } catch {
     return $false
   }
-}
-
-function Stop-PortListeners {
-  try {
-    $conns = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
-    foreach ($c in $conns) {
-      try {
-        Stop-Process -Id $c.OwningProcess -Force -ErrorAction SilentlyContinue
-        Write-Log "Stopped PID $($c.OwningProcess) on port $Port"
-      } catch {}
-    }
-  } catch {}
 }
 
 Write-Log "Watchdog start · root=$ProjectRoot · node=$Node"
@@ -54,20 +53,22 @@ while ($true) {
     continue
   }
 
-  Write-Log 'Health failed — restarting button server'
-  Stop-PortListeners
-  Start-Sleep -Seconds 1
-
+  Write-Log 'Health failed — starting button server'
   $env:SUB_FLOW_OPEN_BROWSER = '0'
   $env:CI = 'false'
 
-  $proc = Start-Process -FilePath $Node `
-    -ArgumentList @($ServerJs) `
-    -WorkingDirectory $ProjectRoot `
-    -WindowStyle Hidden `
-    -PassThru
-
-  Write-Log "Started button PID $($proc.Id)"
+  try {
+    $proc = Start-Process -FilePath $Node `
+      -ArgumentList @($ServerJs) `
+      -WorkingDirectory $ProjectRoot `
+      -WindowStyle Hidden `
+      -PassThru
+    Write-Log "Started button PID $($proc.Id)"
+  } catch {
+    Write-Log ("Start failed: " + $_)
+    Start-Sleep -Seconds 8
+    continue
+  }
 
   $ok = $false
   for ($i = 0; $i -lt 30; $i++) {
@@ -84,15 +85,12 @@ while ($true) {
   }
 
   if (-not $ok) {
-    Write-Log 'Restart did not become healthy — retry in 8s'
-    try { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } catch {}
+    Write-Log 'Not healthy yet — retry in 8s (port may be busy; no force-kill)'
     Start-Sleep -Seconds 8
     continue
   }
 
-  try {
-    Wait-Process -Id $proc.Id -ErrorAction SilentlyContinue
-  } catch {}
+  try { Wait-Process -Id $proc.Id -ErrorAction SilentlyContinue } catch {}
   Write-Log 'Button process ended — will restart'
   Start-Sleep -Seconds 3
 }

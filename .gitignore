@@ -20,6 +20,7 @@ node_modules/
 /scripts/subscription-flow/packages-with-tracks.prod.json
 /scripts/subscription-flow/test-teachers.stage.json
 /scripts/subscription-flow/test-teachers.prod.json
+/scripts/subscription-flow/child-automation-seq.json
 /blob-report/
 /playwright/.cache/
 /playwright/.auth/
@@ -51,6 +52,8 @@ jmeter.log
 
 # Local one-off probe scripts
 /scripts/subscription-flow/_*.js
+/scripts/user-preference/_*.js
+/scripts/user-preference/last-run*.json
 /scripts/crm-order/crm-packages-cache.json
 /state/crm-daily-report/
 /artifacts/crm-daily-report/

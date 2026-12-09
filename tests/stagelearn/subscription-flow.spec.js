@@ -6,6 +6,9 @@ const {
 const { BuyOfflinePage } = require('../../pages/BuyOfflinePage');
 const { CreateBatchPage } = require('../../pages/CreateBatchPage');
 const { AssignTeacherPage, DAYS } = require('../../pages/AssignTeacherPage');
+const {
+  nextChildAutomationName,
+} = require('../../scripts/subscription-flow/child-automation-seq');
 
 const config = loadSubscriptionFlowConfig();
 
@@ -109,6 +112,11 @@ test.describe('Subscription flow: buy → batch → teacher @stagelearn @subscri
 
     if (doBuy) {
       await test.step(`Subscription (Buy Offline): ${wantedPhone} / ${wantedPackage}`, async () => {
+        // Batch list shows student name — Child automation One, Two… (alpha-only safe).
+        const seq = nextChildAutomationName(config.target);
+        config.studentName = seq.name;
+        console.log(`Student/batch name (series): ${seq.name}`);
+
         await buy.openBuyOffline();
         await buy.validateMobile();
         expect(config.phone10, 'Phone changed before buy').toBe(wantedPhone);
@@ -125,7 +133,7 @@ test.describe('Subscription flow: buy → batch → teacher @stagelearn @subscri
         await buy.assertPaymentSaved();
         didBuy = true;
         console.log(
-          `Subscription/order done: phone=${config.phone10} package="${config.packageText}" id=${config.packageId || '-'}`
+          `Subscription/order done: phone=${config.phone10} student="${config.studentName}" package="${config.packageText}" id=${config.packageId || '-'}`
         );
 
         // Physical / Annual kits are NOT live-class subscriptions — batch/assign would break.
@@ -214,7 +222,7 @@ test.describe('Subscription flow: buy → batch → teacher @stagelearn @subscri
         const submitted = await batch.submitAddBatch();
         batchId = submitted.batchId;
         console.log(
-          `Batch done: phone=${config.phone10} package="${config.packageText}" batchId=${batchId || '?'} bought=${didBuy}`
+          `Batch done: phone=${config.phone10} name="${config.studentName}" package="${config.packageText}" batchId=${batchId || '?'} bought=${didBuy}`
         );
       });
     } else {

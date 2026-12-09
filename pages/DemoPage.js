@@ -1,4 +1,10 @@
 const { expect } = require('@playwright/test');
+const {
+  currentPreferredDate,
+  currentPreferredTime,
+  preferredScheduleNow,
+} = require('../utils/helpers');
+const { resolveDemoSubjectPackage } = require('../test-data/userPreference');
 
 class DemoPage {
   /**
@@ -53,6 +59,144 @@ class DemoPage {
 
     const response = await slotsResponse;
     return response.json();
+  }
+
+  async listPackageOptions() {
+    return this.packageSelect.evaluate((sel) =>
+      [...sel.options]
+        .filter((o) => o.value)
+        .map((o) => ({ value: o.value, text: String(o.textContent || '').trim() }))
+    );
+  }
+
+  async selectExecutiveByLabel(label) {
+    const wanted = String(label || '').trim();
+    const value = await this.executive.evaluate((sel, name) => {
+      const opts = [...sel.options].filter((o) => o.value);
+      const lower = (t) => String(t || '').trim().toLowerCase();
+      const want = lower(name);
+      // Live: always prefer Shubham QA agent when present
+      const shubhamQa = opts.find(
+        (o) => /shubham/i.test(o.textContent) && /\bqa\b/i.test(o.textContent)
+      );
+      if (shubhamQa && (/shubham/i.test(name) || /qa/i.test(name))) return shubhamQa.value;
+      const exact = opts.find((o) => lower(o.textContent) === want);
+      if (exact) return exact.value;
+      const partial = opts.find((o) => lower(o.textContent).includes(want));
+      if (partial) return partial.value;
+      if (shubhamQa) return shubhamQa.value;
+      const testOpt = opts.find((o) => /test\s*1/i.test(o.textContent));
+      return testOpt ? testOpt.value : opts[0] ? opts[0].value : '';
+    }, wanted);
+    if (!value) throw new Error('Demo executive not found for: ' + wanted);
+    await this.executive.selectOption(value);
+    return value;
+  }
+
+  /**
+   * Ensure demo Subject/Package has the user-preference package (inject if missing).
+   */
+  async ensurePackageOption(packageId, packageLabel) {
+    const id = String(packageId || '').trim();
+    const label = String(packageLabel || `Package ${id}`).trim();
+    if (!id) throw new Error('Missing package id for demo Subject/Package');
+    await this.packageSelect.evaluate(
+      (sel, { id: value, label: text }) => {
+        const exists = [...sel.options].some((o) => o.value === String(value));
+        if (exists) return;
+        const opt = document.createElement('option');
+        opt.value = String(value);
+        opt.textContent = text;
+        sel.appendChild(opt);
+        if (window.jQuery && window.jQuery(sel).data('select2')) {
+          window.jQuery(sel).trigger('change.select2');
+        }
+      },
+      { id, label }
+    );
+    return { value: id, label, match: 'preference' };
+  }
+
+  /**
+   * Fill /demo using the package/subject chosen on user-preference one|group.
+   * one → 1-1 demo schedule; group → group slot demo.
+   */
+  async fillFromUserPreference(config, filled) {
+    const options = await this.listPackageOptions();
+    const resolved = resolveDemoSubjectPackage(
+      {
+        packageId: filled.packageId,
+        packageLabel: filled.packageLabel,
+        track: filled.track,
+      },
+      options
+    );
+
+    // Only select packages that exist on /demo (Allow Demo=Yes in admin).
+    // Injecting other ids shows "Unknown Package" in admin demos list.
+    if (String(resolved.value) !== String(filled.packageId)) {
+      throw new Error(
+        `Demo form me package missing: "${filled.packageLabel || filled.packageId}". ` +
+          `Admin → Packages → edit → Allow Demo = Yes. Demo options: ` +
+          options.map((o) => `${o.value}:${o.text}`).join(', ')
+      );
+    }
+
+    console.log(
+      `Demo Subject/Package → ${resolved.label} (${resolved.value}) via ${resolved.match}` +
+        ` | from user-preference/${filled.type}`
+    );
+
+    await this.phone.fill(config.phone10);
+    await this.name.fill(config.parentName);
+    if (config.email) await this.email.fill(config.email);
+    await this.childAge.selectOption(String(config.childAge || '6'));
+    await this.painPoints.fill(
+      'Child needs help with focus confidence and speaking practice daily'
+    );
+    await this.aspirations.fill(
+      'Child should build strong speaking reading writing and confidence'
+    );
+
+    let slots = { DemoSlots: [] };
+    try {
+      slots = await this.selectPackage(resolved.value);
+    } catch (_) {
+      // Injected / non-demo packages may not return availableSlots — use 1-1 schedule
+      await this.packageSelect.selectOption(resolved.value);
+      slots = { DemoSlots: [] };
+    }
+    await this.selectExecutiveByLabel(config.executiveLabel || 'Shubham Tiwari QA');
+    await this.remarks.fill(
+      `From user-preference/${filled.type} package="${filled.packageLabel || filled.packageId}"`
+    );
+
+    // Live: current time se 15 min peeche. Stage: abhi ka time.
+    const minutesBehind = Number(
+      config.demoMinutesBehind != null
+        ? config.demoMinutesBehind
+        : process.env.DEMO_TIME_OFFSET_MINUTES ||
+            (config.isProd || process.env.USER_PREF_TARGET === 'prod' ? 15 : 0)
+    );
+    const schedule = preferredScheduleNow({ minutesBehind });
+    const preferredDate = schedule.preferredDate;
+    const preferredTime = schedule.preferredTime;
+    console.log(
+      `Demo schedule → ${preferredDate} ${preferredTime}` +
+        (minutesBehind ? ` (${minutesBehind} min behind)` : '')
+    );
+
+    await this.chooseOneToOneDemo();
+    await this.preferredDate.fill(preferredDate);
+    await this.preferredTime.fill(preferredTime);
+    return {
+      ...resolved,
+      demoMode: 'one-to-one',
+      slotId: '',
+      preferredDate,
+      preferredTime,
+      slotsAvailable: (slots.DemoSlots && slots.DemoSlots.length) || 0,
+    };
   }
 
   async chooseGroupDemo() {

@@ -398,8 +398,9 @@
               <input id="BUY_OFFLINE_REFERRED_BY" name="BUY_OFFLINE_REFERRED_BY" />
             </div>
             <div class="field">
-              <label for="BUY_OFFLINE_STUDENT_NAME">Student name</label>
+              <label for="BUY_OFFLINE_STUDENT_NAME">Student / batch name</label>
               <input id="BUY_OFFLINE_STUDENT_NAME" name="BUY_OFFLINE_STUDENT_NAME" />
+              <small class="hint">Buy pe auto: Child automation One, Two, Three… (series)</small>
             </div>
             <div class="field">
               <label for="BUY_OFFLINE_STUDENT_CLASS">Student class</label>
@@ -1015,6 +1016,12 @@
         const el = document.getElementById(k);
         if (el && cfg[k] != null) el.value = cfg[k];
       });
+      // Kits / packages miss on Live Classes tab — keep All.
+      const filterEl = document.getElementById('BUY_OFFLINE_PACKAGE_FILTER');
+      if (filterEl) {
+        const f = String(filterEl.value || '').trim();
+        if (!f || /^live\s*classes$/i.test(f)) filterEl.value = 'All';
+      }
       setReportEmailsFromConfig(cfg.SUB_FLOW_EMAIL_TO || '', cfg.FLOW_TARGET || currentTarget());
       tickBuy.checked = cfg.FLOW_DO_BUY !== '0' && cfg.FLOW_SKIP_BUY !== '1';
       tickBatch.checked = cfg.FLOW_DO_BATCH !== '0';
