@@ -72,7 +72,9 @@ function loadLiveTestTeacherPhone() {
  * USER_PREF_TARGET:
  *  - stage | prod (live) — live pe sirf Test Teacher
  *
- * Phone + Alternate Number: hamesha naya random number (har run).
+ * Phone + Alternate Number:
+ *  - USER_PREF_PHONE / USER_PREF_ALT_PHONE set → use those (button “Enter number”)
+ *  - otherwise generate fresh random mobiles
  */
 function loadUserPreferenceConfig() {
   const target = resolveTarget();
@@ -82,8 +84,14 @@ function loadUserPreferenceConfig() {
   const forceTestTeacher =
     isProd || env('USER_PREF_FORCE_TEST_TEACHER', '0') === '1';
 
-  // Hamesha naya random phone + alternate (env / .env ignore)
-  const { phone10, altPhone } = freshPhones();
+  const envPhone = env('USER_PREF_PHONE', '').replace(/\D/g, '').slice(-10);
+  const envAlt = env('USER_PREF_ALT_PHONE', '').replace(/\D/g, '').slice(-10);
+  const generated = freshPhones();
+  const phone10 = /^[6-9]\d{9}$/.test(envPhone) ? envPhone : generated.phone10;
+  let altPhone = /^[6-9]\d{9}$/.test(envAlt) ? envAlt : generated.altPhone;
+  if (altPhone === phone10) {
+    altPhone = generated.altPhone === phone10 ? uniqueIndianMobile() : generated.altPhone;
+  }
 
   const stageTeacherPhone = env('TEACHER_PHONE', '8817001132');
   const teacherPhone = forceTestTeacher

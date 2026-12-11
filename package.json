@@ -56,6 +56,8 @@
     "test:user-preference": "node ./scripts/playwright-safe.js test tests/stagelearn/user-preference.spec.js --project=chromium",
     "test:user-preference:headed": "node ./scripts/playwright-safe.js test tests/stagelearn/user-preference.spec.js --project=chromium --headed",
     "user-preference:button": "node scripts/user-preference/button-server.js",
+    "user-preference:button:watch": "powershell -ExecutionPolicy Bypass -File scripts/user-preference/keep-button-alive.ps1",
+    "user-preference:button:install": "powershell -ExecutionPolicy Bypass -File scripts/setup-user-preference-button-task.ps1",
     "browsers:install": "node scripts/playwright-safe.js install chromium"
   },
   "keywords": [],

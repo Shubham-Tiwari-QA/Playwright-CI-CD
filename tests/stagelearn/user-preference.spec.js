@@ -120,17 +120,35 @@ test.describe('User Preference enrollment @stagelearn @user-preference', () => {
 
         // Data-only load (no browser). Later steps need phone/pkg ids — session share nahi.
         if (!doPref && (doDemo || doAssign || doComplete)) {
-          if (!state.phone10 || !state.packageId) {
+          if (!state.packageId) {
             throw new Error(
               `No last-run data for ${target}. Pehle Preference step alag chalao, phir ye step.`
             );
           }
-          config.phone10 = state.phone10;
-          config.altPhone = state.altPhone || config.altPhone;
+          // UI / env phone override (Enter number) — warna last-run phone
+          const overridePhone = String(process.env.USER_PREF_PHONE || '')
+            .replace(/\D/g, '')
+            .slice(-10);
+          const useOverride =
+            process.env.USER_PREF_OVERRIDE_PHONE === '1' ||
+            (/^[6-9]\d{9}$/.test(overridePhone) && overridePhone !== state.phone10);
+          config.phone10 = useOverride && /^[6-9]\d{9}$/.test(overridePhone)
+            ? overridePhone
+            : state.phone10 || config.phone10;
+          config.altPhone =
+            (useOverride && process.env.USER_PREF_ALT_PHONE) ||
+            state.altPhone ||
+            config.altPhone;
           config.parentName = state.parentName || config.parentName;
           config.email = state.email || config.email;
           config.childName = state.childName || config.childName;
           config.childAge = state.childAge || config.childAge;
+          if (useOverride && config.phone10) {
+            state = writeRunState(
+              { target, phone10: config.phone10, altPhone: config.altPhone },
+              target
+            );
+          }
           filled = {
             type: state.formType || formType,
             kit: state.kit || kit,
@@ -138,7 +156,10 @@ test.describe('User Preference enrollment @stagelearn @user-preference', () => {
             packageLabel: state.packageLabel || '',
             track: { trackId: '', trackLabel: '' },
           };
-          console.log(`Data only phone=${state.phone10} pkg=${state.packageId} (no shared browser)`);
+          console.log(
+            `Data only phone=${config.phone10} pkg=${state.packageId}` +
+              (useOverride ? ' (entered number)' : ' (last-run)')
+          );
         }
 
         if (doPref) {

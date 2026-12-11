@@ -103,6 +103,7 @@ const job = {
   error: null,
   logs: [],
   result: null,
+  mail: null,
 };
 
 function pushLog(line) {
@@ -191,6 +192,22 @@ function parseJunit() {
   return { total, failed, skipped, passed: Math.max(total - failed - skipped, 0) };
 }
 
+/** Short fail reason for mail (no full Playwright dump). */
+function extractFailHint(text) {
+  const raw = String(text || '');
+  const patterns = [
+    /Error:\s*([^\n\r]+)/i,
+    /Pending demo not found[^\n\r]*/i,
+    /Timeout[^\n\r]{0,120}/i,
+    /expect\([^\n\r]{0,80}/i,
+  ];
+  for (const re of patterns) {
+    const m = raw.match(re);
+    if (m) return String(m[0]).replace(/\s+/g, ' ').trim().slice(0, 220);
+  }
+  return '';
+}
+
 function startJob(body = {}) {
   if (job.running) return { started: false, alreadyRunning: true };
   const target = resolveTarget(
@@ -209,14 +226,41 @@ function startJob(body = {}) {
     stepList.includes('full') ||
     stepList.includes('preference');
 
-  // Preference step pe naya random phone; baaki steps last-run state use karte hain
+  const manualPhone = String(body.USER_PREF_PHONE || '')
+    .replace(/\D/g, '')
+    .slice(-10);
+  const manualAlt = String(body.USER_PREF_ALT_PHONE || '')
+    .replace(/\D/g, '')
+    .slice(-10);
+  const hasManualPhone = /^[6-9]\d{9}$/.test(manualPhone);
+
+  // Manual phone (UI) → sab steps pe same. Warna preference pe random; baaki last-run.
   let phone = '';
   let altPhone = '';
-  if (needsNewPhone) {
+  if (hasManualPhone) {
+    phone = manualPhone;
+    altPhone = /^[6-9]\d{9}$/.test(manualAlt) && manualAlt !== phone
+      ? manualAlt
+      : uniqueIndianMobile();
+    if (altPhone === phone) altPhone = uniqueIndianMobile();
+  } else if (needsNewPhone) {
     phone = uniqueIndianMobile();
     altPhone = uniqueIndianMobile();
     if (altPhone === phone) altPhone = uniqueIndianMobile();
   }
+
+  const mailTo = normalizeRecipients(
+    body.emailTo ||
+      body.USER_PREF_EMAIL_TO ||
+      process.env.USER_PREF_EMAIL_TO ||
+      process.env.EMAIL_TO ||
+      ''
+  ).join(', ');
+  const autoMail =
+    body.autoMail === true ||
+    body.autoMail === '1' ||
+    body.autoMail === 1 ||
+    String(body.autoMail || '').toLowerCase() === 'true';
 
   job.running = true;
   job.phase = 'running';
@@ -225,6 +269,7 @@ function startJob(body = {}) {
   job.error = null;
   job.result = null;
   job.logs = [];
+  job.mail = { auto: autoMail, to: mailTo, sent: false, error: null };
   pushLog('Job queued');
   pushLog(
     'Target: ' +
@@ -235,10 +280,17 @@ function startJob(body = {}) {
   pushLog('Form: ' + formType);
   pushLog('Kit: ' + kitMode);
   if (phone) {
-    pushLog('Phone (random): ' + phone);
-    pushLog('Alt phone (random): ' + altPhone);
+    pushLog(
+      (hasManualPhone ? 'Phone (entered): ' : 'Phone (random): ') + phone
+    );
+    pushLog('Alt phone: ' + altPhone);
   } else {
     pushLog('Phone: last-run state se');
+  }
+  if (autoMail && mailTo) {
+    pushLog('Auto mail ON → ' + mailTo + ' (full flow report after finish)');
+  } else if (autoMail && !mailTo) {
+    pushLog('Auto mail ON but recipients empty — mail skip hogi');
   }
 
   setImmediate(async () => {
@@ -259,22 +311,76 @@ function startJob(body = {}) {
       if (phone) {
         envExtra.USER_PREF_PHONE = phone;
         envExtra.USER_PREF_ALT_PHONE = altPhone;
+        // Manual number on later-only runs: keep last-run package, swap phone
+        if (hasManualPhone && !needsNewPhone) {
+          envExtra.USER_PREF_OVERRIDE_PHONE = '1';
+        }
       }
       const result = await runPlaywright(envExtra);
       const counts = parseJunit();
       const ok = result.code === 0 && counts.failed === 0 && counts.total > 0;
-      job.result = { ok, ...counts, target, formType, kitMode, steps, phone, altPhone };
+      const failHint = ok
+        ? null
+        : extractFailHint(result.stdout + '\n' + result.stderr) ||
+          `Failed (${counts.passed}/${counts.total})`;
+      job.result = {
+        ok,
+        ...counts,
+        target,
+        formType,
+        kitMode,
+        steps,
+        phone,
+        altPhone,
+        startedAt: job.startedAt,
+        error: failHint,
+      };
       job.phase = ok ? 'ok' : 'bad';
-      job.error = ok ? null : `Failed (${counts.passed}/${counts.total})`;
+      job.error = failHint;
       pushLog(ok ? `DONE PASS ${counts.passed}/${counts.total}` : `DONE FAIL ${counts.passed}/${counts.total}`);
     } catch (err) {
       job.phase = 'bad';
       job.error = String(err && err.message ? err.message : err);
-      job.result = { ok: false, total: 0, passed: 0, failed: 0, skipped: 0 };
+      job.result = {
+        ok: false,
+        total: 0,
+        passed: 0,
+        failed: 0,
+        skipped: 0,
+        target,
+        formType,
+        kitMode,
+        steps,
+        phone,
+        altPhone,
+        startedAt: job.startedAt,
+        error: job.error,
+      };
       pushLog('ERROR: ' + job.error);
     } finally {
       job.running = false;
       job.finishedAt = new Date().toISOString();
+      if (job.result) job.result.finishedAt = job.finishedAt;
+
+      // Har button trigger ke baad — pura flow report mail (agar autoMail + recipients)
+      if (autoMail && mailTo) {
+        try {
+          pushLog('Sending full-flow mail → ' + mailTo);
+          const sent = await sendDemoCompleteEmail({
+            to: mailTo,
+            target: (job.result && job.result.target) || target,
+            steps: (job.result && job.result.steps) || steps,
+            result: job.result || { ok: false },
+            error: job.error,
+          });
+          job.mail = { auto: true, to: sent.to, sent: true, error: null };
+          pushLog('Mail sent → ' + sent.to);
+        } catch (err) {
+          const msg = String(err && err.message ? err.message : err);
+          job.mail = { auto: true, to: mailTo, sent: false, error: msg };
+          pushLog('Mail ERROR: ' + msg);
+        }
+      }
     }
   });
 
@@ -302,7 +408,7 @@ const server = http.createServer((req, res) => {
     return sendJson(res, 200, {
       ok: true,
       emailTo,
-      defaultAskMail: true,
+      defaultAutoMail: true,
     });
   }
 
@@ -316,7 +422,28 @@ const server = http.createServer((req, res) => {
       result: job.result,
       startedAt: job.startedAt,
       finishedAt: job.finishedAt,
+      mail: job.mail || null,
     });
+  }
+
+  // Browser refresh → fresh panel (old PASS/FAIL clear). Running job ko kill nahi karta.
+  if (req.method === 'POST' && url.pathname === '/api/reset') {
+    if (job.running) {
+      return sendJson(res, 200, {
+        ok: true,
+        cleared: false,
+        running: true,
+        message: 'A workflow is still running — status kept.',
+      });
+    }
+    job.phase = 'idle';
+    job.error = null;
+    job.result = null;
+    job.logs = [];
+    job.mail = null;
+    job.startedAt = null;
+    job.finishedAt = null;
+    return sendJson(res, 200, { ok: true, cleared: true, running: false });
   }
 
   if (req.method === 'POST' && url.pathname === '/api/run') {
@@ -358,6 +485,7 @@ const server = http.createServer((req, res) => {
           target: body.target || (job.result && job.result.target) || 'stage',
           steps: body.steps || (job.result && job.result.steps) || '',
           result: body.result || job.result || { ok: true },
+          error: body.error || job.error,
         });
         pushLog('Mail sent → ' + sent.to);
         return sendJson(res, 200, { ok: true, ...sent });
