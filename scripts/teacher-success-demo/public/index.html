@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ClassMonitor · Teacher Success 360°</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Fraunces:opsz,wght@9..144,600;9..144,700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #f3f6f4;
+      --bg-2: #e8efea;
+      --panel: #ffffff;
+      --ink: #14201a;
+      --muted: #5a6b62;
+      --line: #d5e0d9;
+      --brand: #0d6e56;
+      --brand-2: #0a5844;
+      --accent: #c45c26;
+      --a: #0d6e56;
+      --b: #1a6bb5;
+      --c: #b45309;
+      --d: #b91c1c;
+      --ok: #047857;
+      --warn: #b45309;
+      --shadow: 0 10px 30px rgba(20, 32, 26, 0.08);
+      --radius: 16px;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: "DM Sans", system-ui, sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(900px 420px at 0% -10%, rgba(13,110,86,.10), transparent 55%),
+        radial-gradient(700px 360px at 100% 0%, rgba(196,92,38,.08), transparent 50%),
+        linear-gradient(180deg, #f7faf8 0%, var(--bg) 40%, var(--bg-2) 100%);
+      min-height: 100vh;
+    }
+    .app { max-width: 1240px; margin: 0 auto; padding: 22px 18px 60px; }
+    header.top {
+      display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
+      gap: 16px; margin-bottom: 22px;
+      animation: rise .55s ease both;
+    }
+    .brand-block h1 {
+      font-family: Fraunces, Georgia, serif;
+      font-size: clamp(1.55rem, 2.6vw, 2.15rem);
+      margin: 0 0 6px; letter-spacing: -.02em; color: var(--brand);
+    }
+    .brand-block p { margin: 0; color: var(--muted); font-size: .95rem; max-width: 52ch; }
+    .meta {
+      display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end;
+    }
+    .chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 8px 12px; border-radius: 999px; background: var(--panel);
+      border: 1px solid var(--line); font-size: .78rem; font-weight: 600; color: var(--muted);
+      box-shadow: var(--shadow);
+    }
+    .chip strong { color: var(--ink); }
+    .chip.live::before {
+      content: ""; width: 7px; height: 7px; border-radius: 50%; background: #16a34a;
+      box-shadow: 0 0 0 3px rgba(22,163,74,.18); animation: pulse 1.6s ease infinite;
+    }
+    nav.tabs {
+      display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px;
+      animation: rise .55s .06s ease both;
+    }
+    nav.tabs button {
+      border: 1px solid var(--line); background: var(--panel); color: var(--muted);
+      padding: 10px 14px; border-radius: 12px; font: inherit; font-weight: 650; font-size: .88rem;
+      cursor: pointer; transition: .18s ease;
+    }
+    nav.tabs button:hover { color: var(--ink); border-color: #b7c9bf; }
+    nav.tabs button.active {
+      background: var(--brand); color: #fff; border-color: var(--brand);
+      box-shadow: 0 8px 18px rgba(13,110,86,.28);
+    }
+    .panel { display: none; animation: rise .4s ease both; }
+    .panel.active { display: block; }
+    .kpis {
+      display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 12px; margin-bottom: 16px;
+    }
+    .kpi {
+      background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+      padding: 16px 14px; box-shadow: var(--shadow);
+    }
+    .kpi .label { font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 700; }
+    .kpi .value { font-family: Fraunces, Georgia, serif; font-size: 1.7rem; margin: 6px 0 2px; }
+    .kpi .hint { font-size: .78rem; color: var(--muted); }
+    .grid-2 { display: grid; grid-template-columns: 1.4fr 1fr; gap: 14px; margin-bottom: 14px; }
+    .card {
+      background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+      padding: 18px; box-shadow: var(--shadow);
+    }
+    .card h2 {
+      margin: 0 0 12px; font-size: 1rem; font-weight: 700; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .card h2 span { font-size: .75rem; font-weight: 600; color: var(--muted); }
+    .bars { display: grid; gap: 10px; }
+    .bar-row { display: grid; grid-template-columns: 88px 1fr 42px; gap: 10px; align-items: center; font-size: .85rem; }
+    .bar-track { height: 10px; background: #e8efea; border-radius: 999px; overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 999px; }
+    .cat-a { background: var(--a); } .cat-b { background: var(--b); }
+    .cat-c { background: var(--c); } .cat-d { background: var(--d); }
+    .list { display: grid; gap: 8px; max-height: 280px; overflow: auto; padding-right: 4px; }
+    .list-item {
+      display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center;
+      padding: 10px 12px; border-radius: 12px; background: #f7faf8; border: 1px solid transparent;
+      cursor: pointer; transition: .15s ease;
+    }
+    .list-item:hover { border-color: #b7c9bf; background: #eef5f1; }
+    .list-item .name { font-weight: 650; font-size: .9rem; }
+    .list-item .sub { color: var(--muted); font-size: .75rem; margin-top: 2px; }
+    .score-pill {
+      font-weight: 750; font-size: .85rem; padding: 6px 10px; border-radius: 999px;
+      background: #e8f5ef; color: var(--brand);
+    }
+    .score-pill.low { background: #fff1e8; color: var(--accent); }
+    .score-pill.crit { background: #fee2e2; color: var(--d); }
+    .toolbar {
+      display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; align-items: center;
+    }
+    .toolbar input, .toolbar select {
+      border: 1px solid var(--line); background: var(--panel); border-radius: 11px;
+      padding: 10px 12px; font: inherit; color: var(--ink); min-width: 160px;
+    }
+    .toolbar input { flex: 1; min-width: 200px; }
+    table.teachers {
+      width: 100%; border-collapse: separate; border-spacing: 0; overflow: hidden;
+      border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel);
+      box-shadow: var(--shadow);
+    }
+    table.teachers th, table.teachers td {
+      padding: 12px 12px; text-align: left; border-bottom: 1px solid var(--line); font-size: .86rem;
+    }
+    table.teachers th {
+      background: #eef5f1; color: var(--muted); font-size: .72rem; letter-spacing: .05em;
+      text-transform: uppercase; font-weight: 700; position: sticky; top: 0;
+    }
+    table.teachers tr:last-child td { border-bottom: 0; }
+    table.teachers tbody tr { cursor: pointer; transition: background .12s; }
+    table.teachers tbody tr:hover { background: #f4faf7; }
+    .badge {
+      display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 999px;
+      font-size: .68rem; font-weight: 700; margin: 0 3px 3px 0; border: 1px solid var(--line);
+      background: #fff; color: var(--muted);
+    }
+    .badge.on { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+    .cat {
+      display: inline-flex; min-width: 28px; justify-content: center; padding: 4px 8px;
+      border-radius: 8px; font-weight: 800; font-size: .78rem; color: #fff;
+    }
+    .cat.A { background: var(--a); } .cat.B { background: var(--b); }
+    .cat.C { background: var(--c); } .cat.D { background: var(--d); }
+    .pillars {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 12px 0;
+    }
+    .pillar {
+      border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: #f8fbf9;
+    }
+    .pillar .p-name { font-size: .72rem; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+    .pillar .p-score { font-family: Fraunces, Georgia, serif; font-size: 1.4rem; margin: 4px 0; }
+    .pillar .p-w { font-size: .72rem; color: var(--muted); }
+    .spark {
+      display: flex; align-items: flex-end; gap: 4px; height: 54px; margin-top: 8px;
+    }
+    .spark span {
+      flex: 1; border-radius: 4px 4px 2px 2px; background: linear-gradient(180deg, #34d399, #0d6e56);
+      min-height: 8px; opacity: .85;
+    }
+    .intervention {
+      display: grid; gap: 10px;
+    }
+    .iv {
+      border: 1px solid var(--line); border-radius: 14px; padding: 14px; background: #fff;
+      display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: start;
+    }
+    .iv h3 { margin: 0 0 4px; font-size: .95rem; }
+    .iv p { margin: 0; color: var(--muted); font-size: .82rem; line-height: 1.4; }
+    .status {
+      font-size: .72rem; font-weight: 750; text-transform: uppercase; letter-spacing: .04em;
+      padding: 6px 10px; border-radius: 999px;
+    }
+    .status.pending { background: #fff7ed; color: #c2410c; }
+    .status.progress { background: #eff6ff; color: #1d4ed8; }
+    .status.done { background: #ecfdf5; color: #047857; }
+    .audit {
+      border: 1px solid var(--line); border-radius: 14px; padding: 14px; background: #fff; margin-bottom: 10px;
+    }
+    .audit-head { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+    .audit ul { margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: .84rem; }
+    .flow {
+      display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px;
+    }
+    .step {
+      background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 14px;
+      position: relative; box-shadow: var(--shadow);
+    }
+    .step .n {
+      width: 28px; height: 28px; border-radius: 50%; background: var(--brand); color: #fff;
+      display: grid; place-items: center; font-weight: 800; font-size: .8rem; margin-bottom: 10px;
+    }
+    .step h3 { margin: 0 0 6px; font-size: .92rem; }
+    .step p { margin: 0; color: var(--muted); font-size: .8rem; line-height: 1.4; }
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(15, 28, 22, .45); display: none;
+      align-items: flex-end; justify-content: center; padding: 18px; z-index: 40;
+      backdrop-filter: blur(3px);
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: min(860px, 100%); max-height: min(88vh, 900px); overflow: auto;
+      background: #fff; border-radius: 20px 20px 14px 14px; border: 1px solid var(--line);
+      box-shadow: 0 30px 80px rgba(0,0,0,.25); padding: 22px;
+      animation: slideUp .28s ease;
+    }
+    .modal-top { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+    .modal-top h2 { margin: 0; font-family: Fraunces, Georgia, serif; font-size: 1.45rem; }
+    .close {
+      border: 1px solid var(--line); background: #f7faf8; width: 36px; height: 36px;
+      border-radius: 10px; cursor: pointer; font-size: 1.1rem;
+    }
+    .muted { color: var(--muted); }
+    .footer-note {
+      margin-top: 18px; text-align: center; color: var(--muted); font-size: .78rem;
+    }
+    @keyframes rise {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: none; }
+    }
+    @keyframes slideUp {
+      from { opacity: 0; transform: translateY(24px); }
+      to { opacity: 1; transform: none; }
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: .45; }
+    }
+    @media (max-width: 980px) {
+      .kpis { grid-template-columns: repeat(2, 1fr); }
+      .grid-2, .flow, .pillars { grid-template-columns: 1fr; }
+      table.teachers { display: block; overflow-x: auto; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="top">
+      <div class="brand-block">
+        <h1>ClassMonitor Teacher 360°</h1>
+        <p>Teacher Success & Intelligence System — demo of automated scoring, AI audits, badges, and interventions across all Live Class teachers.</p>
+      </div>
+      <div class="meta">
+        <div class="chip live" id="chipPeriod">Connecting stage DB…</div>
+        <div class="chip" id="chipCoverage">Coverage <strong>—</strong></div>
+        <div class="chip" id="chipSource">Source <strong>stage</strong></div>
+        <button class="chip" id="refreshBtn" type="button" style="cursor:pointer;border:1px solid var(--line);font:inherit">↻ Refresh</button>
+      </div>
+    </header>
+
+    <nav class="tabs" id="tabs">
+      <button class="active" data-tab="overview">Management Overview</button>
+      <button data-tab="teachers">All Teachers</button>
+      <button data-tab="audits">AI Audit Centre</button>
+      <button data-tab="interventions">Intervention Centre</button>
+      <button data-tab="howto">Kaise kaam karega</button>
+      <a href="/ai-flow.html" style="border:1px solid var(--line);background:var(--accent);color:#fff;padding:10px 14px;border-radius:12px;font:inherit;font-weight:650;font-size:.88rem;text-decoration:none;box-shadow:0 8px 18px rgba(196,92,38,.25)">▶ Live AI Flow</a>
+    </nav>
+
+    <!-- OVERVIEW -->
+    <section class="panel active" id="overview">
+      <div class="kpis" id="kpis"></div>
+      <div class="grid-2">
+        <div class="card">
+          <h2>Category distribution <span>A–D based on Teacher Success Score</span></h2>
+          <div class="bars" id="catBars"></div>
+        </div>
+        <div class="card">
+          <h2>This week’s actions <span>auto-flagged</span></h2>
+          <div class="list" id="weekActions"></div>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <h2>Top performers <span>click for profile</span></h2>
+          <div class="list" id="topList"></div>
+        </div>
+        <div class="card">
+          <h2>Needs attention <span>C / D + declining</span></h2>
+          <div class="list" id="bottomList"></div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Subject-wise average score <span>Phonics · Maths · Hindi · Public Speaking</span></h2>
+        <div class="bars" id="subjectBars"></div>
+      </div>
+    </section>
+
+    <!-- TEACHERS -->
+    <section class="panel" id="teachers">
+      <div class="toolbar">
+        <input id="search" type="search" placeholder="Search teacher name / ID…" />
+        <select id="filterSubject">
+          <option value="">All subjects</option>
+          <option>Phonics</option>
+          <option>Mathematics</option>
+          <option>Hindi</option>
+          <option>Public Speaking</option>
+        </select>
+        <select id="filterCat">
+          <option value="">All categories</option>
+          <option value="A">A – Star</option>
+          <option value="B">B – Growth</option>
+          <option value="C">C – Improvement</option>
+          <option value="D">D – Critical</option>
+        </select>
+        <select id="filterBadge">
+          <option value="">Any badge</option>
+          <option>Demo Expert</option>
+          <option>International Expert</option>
+          <option>Realignment Expert</option>
+          <option>Group Batch Expert</option>
+        </select>
+      </div>
+      <div style="overflow:auto; border-radius: var(--radius);">
+        <table class="teachers">
+          <thead>
+            <tr>
+              <th>Teacher</th>
+              <th>Subject</th>
+              <th>Score</th>
+              <th>Cat</th>
+              <th>Util %</th>
+              <th>Parent ★</th>
+              <th>Demo Conv.</th>
+              <th>Badges</th>
+            </tr>
+          </thead>
+          <tbody id="teacherRows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- AUDITS -->
+    <section class="panel" id="audits">
+      <div class="card" style="margin-bottom:14px;">
+        <h2>AI Class Audit Centre <span>course-specific rubrics · sample week</span></h2>
+        <p class="muted" style="margin:0; font-size:.9rem; line-height:1.5;">
+          Recordings are transcribed and scored against the correct course rubric (Phonics ≠ Public Speaking).
+          Each report includes parameter scores, missed activities, timestamp references, and AI confidence.
+        </p>
+      </div>
+      <div id="auditList"></div>
+    </section>
+
+    <!-- INTERVENTIONS -->
+    <section class="panel" id="interventions">
+      <div class="card">
+        <h2>Teacher Intervention Centre <span>auto TIP generation</span></h2>
+        <div class="intervention" id="ivList"></div>
+      </div>
+    </section>
+
+    <!-- HOW IT WORKS -->
+    <section class="panel" id="howto">
+      <div class="card" style="margin-bottom:14px;">
+        <h2>System flow — management ko kya dikhega</h2>
+        <p class="muted" style="margin:0 0 14px; font-size:.9rem; line-height:1.5;">
+          Portal modules se data automatically aata hai → AI + rules engine score banata hai → category & badges assign hote hain →
+          Teacher Success Team ko weekly actions milte hain. Manual Excel tracking khatam.
+        </p>
+        <div class="flow">
+          <div class="step"><div class="n">1</div><h3>Data collect</h3><p>Attendance, reviews, demos, batches, utilization, recordings — existing ClassMonitor DB se.</p></div>
+          <div class="step"><div class="n">2</div><h3>AI audit</h3><p>Lesson plan adherence, interaction, duration, PPT, methodology — course-specific rubric.</p></div>
+          <div class="step"><div class="n">3</div><h3>6-pillar score</h3><p>Quality 30% · Parent 20% · Reliability 15% · Course 15% · Capability 10% · Productivity 10%.</p></div>
+          <div class="step"><div class="n">4</div><h3>Categorize</h3><p>A 85+ · B 70–84 · C 50–69 · D &lt;50. Badges: Demo / International / Realign / Group.</p></div>
+          <div class="step"><div class="n">5</div><h3>Act</h3><p>Alerts, TIP, training, allocation hints — manager pending → in progress → completed.</p></div>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <h2>Scoring formula</h2>
+          <p style="margin:0; font-size:.9rem; line-height:1.55;">
+            <strong>Teacher Success Score</strong> =<br/>
+            (Class Quality × 30%) + (Parent Satisfaction × 20%) + (Reliability × 15%) +
+            (Course Performance × 15%) + (Capability × 10%) + (Productivity × 10%)
+          </p>
+          <p class="muted" style="margin:12px 0 0; font-size:.82rem;">
+            Missing data ≠ zero. Utilization alag track — kam allocation se quality score nahi kate.
+            Parent ratings confidence-adjusted (kam reviews se misleading rank nahi).
+          </p>
+        </div>
+        <div class="card">
+          <h2>3 release phases</h2>
+          <ul style="margin:0; padding-left:18px; color:var(--muted); font-size:.88rem; line-height:1.55;">
+            <li><strong style="color:var(--ink)">Phase 1</strong> — Profiles, reviews, attendance, demos, utilization, scoring, dashboards, badges.</li>
+            <li><strong style="color:var(--ink)">Phase 2</strong> — Recording AI audit, transcription, course rubrics, PPT/duration analysis.</li>
+            <li><strong style="color:var(--ink)">Phase 3</strong> — Intervention centre, TIPs, leaderboards, growth trends, advanced analytics.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <p class="footer-note" id="footerNote">Loading teachers from stage learning_platform…</p>
+  </div>
+
+  <div class="modal-backdrop" id="modal">
+    <div class="modal" role="dialog" aria-modal="true">
+      <div class="modal-top">
+        <div>
+          <h2 id="mName">—</h2>
+          <p class="muted" id="mMeta" style="margin:6px 0 0; font-size:.88rem;"></p>
+        </div>
+        <button class="close" id="closeModal" aria-label="Close">×</button>
+      </div>
+      <div id="mBody"></div>
+    </div>
+  </div>
+
+  <script>
+    let teachers = [];
+    let SUBJECTS = [];
+    let interventions = [];
+    let audits = [];
+    let meta = { period: null, database: "learning_platform", fetchedAt: null };
+
+    function buildInterventions() {
+      const worst = [...teachers].sort((a, b) => a.score - b.score);
+      const lowUtil = [...teachers].filter((t) => t.util < 55).sort((a, b) => a.util - b.util)[0];
+      const templates = [
+        {
+          problems: "Low combined score from stage rankings / reviews — needs TIP",
+          training: "Mandatory TIP · paired mentoring · reassessment after 4 weeks",
+          manager: "Head of Live Classes", target: "Exit D/C band; parent ★ ≥ 4.0",
+          review: "21 Dec 2026", status: "pending",
+        },
+        {
+          problems: "Sparse pillar data or weak course/retention signals in stage",
+          training: "Subject methodology refresh + material checklist workshop",
+          manager: "Ankit · Teacher Success", target: "Score ≥ 65 by next weekly publish",
+          review: "24 Dec 2026", status: "progress",
+        },
+        {
+          problems: "Weak parent ratings / demo conversion coverage",
+          training: "Parent communication clinic + demo conversion practice",
+          manager: "Sana · Teacher Success", target: "AI audit ≥ 75; demo ≥ 40%",
+          review: "28 Dec 2026", status: "pending",
+        },
+      ];
+      const rows = worst.slice(0, 3).map((t, i) => ({
+        name: t.name, score: t.score, cat: t.cat, ...templates[i],
+      }));
+      if (lowUtil) {
+        rows.push({
+          name: lowUtil.name, score: lowUtil.score, cat: lowUtil.cat,
+          problems: `Utilization ${lowUtil.util}% — quality may be fine, allocation gap`,
+          training: "None (quality). Ops: open demo + group slots",
+          manager: "Ops Allocation", target: "Utilization 65%+",
+          review: "31 Dec 2026", status: "done",
+        });
+      }
+      return rows;
+    }
+
+    function buildAuditsFromTeachers() {
+      return teachers.slice(0, 4).map((t, i) => {
+        const score = t.pillars.quality || t.score;
+        return {
+          teacher: t.name,
+          course: `${t.subject} · stage ranking period`,
+          score,
+          conf: 80 + (i % 3) * 4,
+          date: meta.period || "latest period",
+          good: [
+            t.pillars.reliability ? `Reliability/professionalism ${t.pillars.reliability}` : "Profile active on stage",
+            t.badges.length ? `Badges: ${t.badges.join(", ")}` : "Eligible for badge review",
+          ],
+          improve: [
+            t.pillars.quality ? `Session/AI quality signal ${t.pillars.quality}` : "Session quality not yet scored in stage",
+            t.pillars.capability ? `Demo conversion ${t.pillars.capability}` : "Demo conversion sparse in rankings",
+          ],
+        };
+      });
+    }
+
+    function scoreClass(s) {
+      if (s >= 70) return "";
+      if (s >= 50) return "low";
+      return "crit";
+    }
+
+    function renderOverview() {
+      if (!teachers.length) {
+        document.getElementById("kpis").innerHTML =
+          `<div class="kpi"><div class="label">Status</div><div class="value" style="font-size:1.1rem">Loading…</div><div class="hint">Fetching stage DB</div></div>`;
+        return;
+      }
+      const avg = Math.round(teachers.reduce((a, t) => a + t.score, 0) / teachers.length);
+      const cats = { A: 0, B: 0, C: 0, D: 0 };
+      teachers.forEach((t) => cats[t.cat]++);
+      const lowUtil = teachers.filter((t) => t.util < 55).length;
+      const badgeReady = teachers.filter((t) => t.badges.length >= 2).length;
+
+      document.getElementById("kpis").innerHTML = [
+        ["Active teachers", teachers.length, "tbl_learning_teachers · ACTIVE"],
+        ["Avg Success Score", avg, "From stage rankings + reviews"],
+        ["Star (A)", cats.A, "Score 85+"],
+        ["Need intervention", cats.C + cats.D, "Categories C + D"],
+        ["Low utilization", lowUtil, "Active batches relative capacity"],
+      ].map(([label, value, hint]) => `
+        <div class="kpi"><div class="label">${label}</div><div class="value">${value}</div><div class="hint">${hint}</div></div>
+      `).join("");
+
+      const total = Math.max(teachers.length, 1);
+      document.getElementById("catBars").innerHTML = [
+        ["A – Star", cats.A, "cat-a"],
+        ["B – Growth", cats.B, "cat-b"],
+        ["C – Improve", cats.C, "cat-c"],
+        ["D – Critical", cats.D, "cat-d"],
+      ].map(([label, n, cls]) => `
+        <div class="bar-row">
+          <div>${label}</div>
+          <div class="bar-track"><div class="bar-fill ${cls}" style="width:${(n / total) * 100}%"></div></div>
+          <div><strong>${n}</strong></div>
+        </div>
+      `).join("");
+
+      const critical = [...teachers].filter((t) => t.cat === "D" || t.cat === "C").slice(0, 3);
+      const actions = [
+        ...critical.map((t) => ({
+          title: t.name,
+          sub: `Score ${t.score} · Cat ${t.cat} · TIP recommended`,
+          score: t.score,
+          id: t.id,
+        })),
+        { title: "Low utilization pool", sub: `${lowUtil} teachers under 55% capacity — notify allocation`, score: null },
+        { title: "Badge eligibility", sub: `${badgeReady} teachers with 2+ badges from stage tags`, score: null },
+      ];
+      document.getElementById("weekActions").innerHTML = actions.map((a) => `
+        <div class="list-item" ${a.id ? `data-id="${a.id}"` : ""}>
+          <div><div class="name">${a.title}</div><div class="sub">${a.sub}</div></div>
+          ${a.score != null ? `<div class="score-pill ${scoreClass(a.score)}">${a.score}</div>` : ""}
+        </div>
+      `).join("");
+
+      const top = teachers.slice(0, 5);
+      const bottom = [...teachers].sort((a, b) => a.score - b.score).slice(0, 5);
+      const listHtml = (arr) => arr.map((t) => `
+        <div class="list-item" data-id="${t.id}">
+          <div><div class="name">${t.name}</div><div class="sub">${t.subject} · ${t.id}</div></div>
+          <div class="score-pill ${scoreClass(t.score)}">${t.score}</div>
+        </div>
+      `).join("");
+      document.getElementById("topList").innerHTML = listHtml(top);
+      document.getElementById("bottomList").innerHTML = listHtml(bottom);
+
+      const subjectSet = SUBJECTS.length
+        ? SUBJECTS
+        : [...new Set(teachers.map((t) => t.subject).filter(Boolean))];
+      const subAvg = subjectSet
+        .map((sub) => {
+          const list = teachers.filter((t) => t.subject === sub);
+          if (!list.length) return null;
+          const avgS = Math.round(list.reduce((a, t) => a + t.score, 0) / list.length);
+          return [sub, avgS, list.length];
+        })
+        .filter(Boolean)
+        .sort((a, b) => b[2] - a[2])
+        .slice(0, 8);
+      document.getElementById("subjectBars").innerHTML = subAvg.length
+        ? subAvg.map(([label, n, c]) => `
+        <div class="bar-row">
+          <div>${label}</div>
+          <div class="bar-track"><div class="bar-fill cat-a" style="width:${n}%"></div></div>
+          <div><strong>${n}</strong><span class="muted" style="font-size:.7rem"> ·${c}</span></div>
+        </div>
+      `).join("")
+        : `<p class="muted">No subject averages yet</p>`;
+    }
+
+    function badgeHtml(badges) {
+      if (!badges.length) return `<span class="badge">—</span>`;
+      return badges.map((b) => `<span class="badge on">${b.replace(" Expert", "")}</span>`).join("");
+    }
+
+    function renderTeachers(filter = {}) {
+      const q = (filter.q || "").toLowerCase();
+      const rows = teachers.filter((t) => {
+        if (q && !(`${t.name} ${t.id}`).toLowerCase().includes(q)) return false;
+        if (filter.subject && t.subject !== filter.subject) return false;
+        if (filter.cat && t.cat !== filter.cat) return false;
+        if (filter.badge && !t.badges.includes(filter.badge)) return false;
+        return true;
+      });
+      document.getElementById("teacherRows").innerHTML = rows.map((t) => `
+        <tr data-id="${t.id}">
+          <td><strong>${t.name}</strong><div class="muted" style="font-size:.75rem">${t.id}</div></td>
+          <td>${t.subject}</td>
+          <td><strong>${t.score}</strong></td>
+          <td><span class="cat ${t.cat}">${t.cat}</span></td>
+          <td>${t.util}%</td>
+          <td>${t.parentAvg}</td>
+          <td>${t.demoConv}%</td>
+          <td>${badgeHtml(t.badges)}</td>
+        </tr>
+      `).join("");
+    }
+
+    function renderAudits() {
+      document.getElementById("auditList").innerHTML = audits.map((a) => `
+        <div class="audit">
+          <div class="audit-head">
+            <div>
+              <strong>${a.teacher}</strong>
+              <div class="muted" style="font-size:.8rem; margin-top:2px;">${a.course} · ${a.date}</div>
+            </div>
+            <div style="text-align:right">
+              <div class="score-pill ${scoreClass(a.score)}">Audit ${a.score}/100</div>
+              <div class="muted" style="font-size:.75rem; margin-top:4px;">AI confidence ${a.conf}%</div>
+            </div>
+          </div>
+          <div class="grid-2" style="margin:0">
+            <div>
+              <div style="font-size:.75rem; font-weight:700; color:var(--ok); text-transform:uppercase;">Positive</div>
+              <ul>${a.good.map((g) => `<li>${g}</li>`).join("")}</ul>
+            </div>
+            <div>
+              <div style="font-size:.75rem; font-weight:700; color:var(--accent); text-transform:uppercase;">Improve</div>
+              <ul>${a.improve.map((g) => `<li>${g}</li>`).join("")}</ul>
+            </div>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function renderInterventions() {
+      document.getElementById("ivList").innerHTML = interventions.map((iv) => `
+        <div class="iv">
+          <div>
+            <h3>${iv.name} · Cat ${iv.cat} · Score ${iv.score}</h3>
+            <p><strong>Problems:</strong> ${iv.problems}</p>
+            <p style="margin-top:4px"><strong>Training:</strong> ${iv.training}</p>
+            <p style="margin-top:4px">${iv.manager} · Target: ${iv.target} · Review ${iv.review}</p>
+          </div>
+          <span class="status ${iv.status}">${iv.status === "progress" ? "In progress" : iv.status === "done" ? "Completed" : "Pending"}</span>
+        </div>
+      `).join("");
+    }
+
+    function openTeacher(id) {
+      const t = teachers.find((x) => x.id === id);
+      if (!t) return;
+      document.getElementById("mName").textContent = t.name;
+      document.getElementById("mMeta").textContent =
+        `${t.id} · Joined ${t.doj} · ${t.subject} · ${t.activeStudents} active students · ${t.activeBatches} batches`;
+      const pillarMeta = [
+        ["Class Quality", t.pillars.quality, "30%"],
+        ["Parent Satisfaction", t.pillars.parent, "20%"],
+        ["Reliability", t.pillars.reliability, "15%"],
+        ["Course Performance", t.pillars.course, "15%"],
+        ["Capability", t.pillars.capability, "10%"],
+        ["Productivity", t.pillars.productivity, "10%"],
+      ];
+      document.getElementById("mBody").innerHTML = `
+        <div style="display:flex; flex-wrap:wrap; gap:10px; margin:14px 0; align-items:center;">
+          <div class="score-pill ${scoreClass(t.score)}" style="font-size:1rem">Success Score ${t.score}</div>
+          <span class="cat ${t.cat}">Category ${t.cat}</span>
+          <span class="muted" style="font-size:.85rem">Trend ${t.trend >= 0 ? "+" : ""}${t.trend} vs 2 weeks ago</span>
+        </div>
+        <div class="pillars">
+          ${pillarMeta.map(([n, s, w]) => `
+            <div class="pillar">
+              <div class="p-name">${n}</div>
+              <div class="p-score">${s}</div>
+              <div class="p-w">Weight ${w}</div>
+            </div>
+          `).join("")}
+        </div>
+        <div class="grid-2" style="margin-top:4px">
+          <div class="card" style="box-shadow:none">
+            <h2>Stage ranking snapshot</h2>
+            <p style="margin:0; font-size:.88rem; line-height:1.55;">
+              Rank <strong>${t.rankPosition ?? "—"}</strong> · Tier <strong>${t.rankTier || "—"}</strong><br/>
+              Stage total_score <strong>${t.stageTotal ?? "—"}</strong> · Period <strong>${meta.period || "—"}</strong>
+            </p>
+            <div class="spark" style="margin-top:10px">
+              ${(t.history && t.history.length
+                ? t.history
+                : [t.score, t.score, t.score, t.score]
+              ).map((h) => `<span style="height:${(Math.max(h, 8) / 100) * 54}px" title="${h}"></span>`).join("")}
+            </div>
+          </div>
+          <div class="card" style="box-shadow:none">
+            <h2>Productivity & reviews</h2>
+            <p style="margin:0; font-size:.88rem; line-height:1.55;">
+              Utilization <strong>${t.util}%</strong> · Active batches <strong>${t.activeBatches || 0}</strong><br/>
+              Parent ★ <strong>${t.parentAvg}</strong> (${t.reviews || 0} session reviews)<br/>
+              Demo conversion pillar <strong>${t.demoConv}%</strong>
+            </p>
+            <div style="margin-top:10px">${badgeHtml(t.badges || []) || '<span class="badge">No badges yet</span>'}</div>
+          </div>
+        </div>
+        <p class="muted" style="margin:12px 0 0; font-size:.8rem;">
+          Live from stage DB <code>${meta.database}</code>. Sparse ranking pillars are excluded from weighted score (not forced to 0).
+        </p>
+      `;
+      document.getElementById("modal").classList.add("open");
+    }
+
+    // Tabs
+    document.getElementById("tabs").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-tab]");
+      if (!btn) return;
+      document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("active", b === btn));
+      document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("active", p.id === btn.dataset.tab));
+    });
+
+    document.getElementById("closeModal").onclick = () => document.getElementById("modal").classList.remove("open");
+    document.getElementById("modal").addEventListener("click", (e) => {
+      if (e.target.id === "modal") e.currentTarget.classList.remove("open");
+    });
+
+    document.body.addEventListener("click", (e) => {
+      const row = e.target.closest("[data-id]");
+      if (row && row.dataset.id) openTeacher(row.dataset.id);
+    });
+
+    function applyFilters() {
+      renderTeachers({
+        q: document.getElementById("search").value,
+        subject: document.getElementById("filterSubject").value,
+        cat: document.getElementById("filterCat").value,
+        badge: document.getElementById("filterBadge").value,
+      });
+    }
+    ["search", "filterSubject", "filterCat", "filterBadge"].forEach((id) => {
+      document.getElementById(id).addEventListener("input", applyFilters);
+      document.getElementById(id).addEventListener("change", applyFilters);
+    });
+
+    function fillSubjectFilter() {
+      const sel = document.getElementById("filterSubject");
+      const current = sel.value;
+      const opts = ["<option value=\"\">All subjects</option>"]
+        .concat(SUBJECTS.map((s) => `<option value="${s}">${s}</option>`));
+      sel.innerHTML = opts.join("");
+      if (current) sel.value = current;
+    }
+
+    function paintAll() {
+      interventions = buildInterventions();
+      audits = buildAuditsFromTeachers();
+      fillSubjectFilter();
+      renderOverview();
+      renderTeachers();
+      renderAudits();
+      renderInterventions();
+    }
+
+    async function loadStage(refresh = false) {
+      document.getElementById("chipPeriod").textContent = refresh
+        ? "Refreshing stage…"
+        : "Connecting stage DB…";
+      document.getElementById("footerNote").textContent =
+        "Fetching ACTIVE teachers + rankings from stage learning_platform…";
+      try {
+        const res = await fetch(`/api/teachers${refresh ? "?refresh=1" : ""}`);
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          throw new Error(data.error || `HTTP ${res.status}`);
+        }
+        teachers = (data.teachers || []).map((t) => ({
+          ...t,
+          badges: t.badges || [],
+          pillars: t.pillars || {},
+          history: t.history || [],
+        }));
+        SUBJECTS = (data.subjects || [])
+          .filter(Boolean)
+          .filter((s, i, arr) => arr.indexOf(s) === i);
+        meta = {
+          period: data.period,
+          database: data.database || "learning_platform",
+          fetchedAt: data.fetchedAt,
+        };
+        document.getElementById("chipPeriod").textContent = data.period
+          ? `Ranking period · ${String(data.period).slice(0, 10)}`
+          : "Stage connected";
+        document.getElementById("chipCoverage").innerHTML =
+          `Coverage <strong>${teachers.length} teachers</strong>`;
+        document.getElementById("chipSource").innerHTML =
+          `Source <strong>stage DB</strong>${data.cached ? " · cached" : ""}`;
+        document.getElementById("footerNote").textContent =
+          `Stage ${meta.database} · ${teachers.length} ACTIVE teachers · fetched ${meta.fetchedAt || ""}`;
+        paintAll();
+      } catch (err) {
+        document.getElementById("chipPeriod").textContent = "Stage DB error";
+        document.getElementById("footerNote").textContent = `Failed: ${err.message}`;
+        document.getElementById("kpis").innerHTML =
+          `<div class="kpi"><div class="label">Error</div><div class="value" style="font-size:1rem">${err.message}</div><div class="hint">Check PMA_* / server logs</div></div>`;
+      }
+    }
+
+    document.getElementById("refreshBtn").addEventListener("click", () => loadStage(true));
+    renderOverview();
+    loadStage(false);
+  </script>
+</body>
+</html>

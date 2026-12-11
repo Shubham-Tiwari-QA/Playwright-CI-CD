@@ -1,0 +1,763 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Live AI Audit Flow · ClassMonitor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #f3f6f4;
+      --panel: #fff;
+      --ink: #14201a;
+      --muted: #5a6b62;
+      --line: #d5e0d9;
+      --brand: #0d6e56;
+      --accent: #c45c26;
+      --ok: #047857;
+      --warn: #b45309;
+      --bad: #b91c1c;
+      --shadow: 0 10px 28px rgba(20,32,26,.08);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: "DM Sans", system-ui, sans-serif; color: var(--ink);
+      background:
+        radial-gradient(900px 420px at 0% -10%, rgba(13,110,86,.10), transparent 55%),
+        radial-gradient(700px 360px at 100% 0%, rgba(196,92,38,.08), transparent 50%),
+        linear-gradient(180deg, #f7faf8, #e8efea);
+      min-height: 100vh;
+    }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 22px 16px 70px; }
+    a.back {
+      display: inline-flex; align-items: center; gap: 6px; color: var(--brand);
+      font-weight: 650; font-size: .9rem; text-decoration: none; margin-bottom: 14px;
+    }
+    h1 {
+      font-family: Fraunces, Georgia, serif; font-size: clamp(1.5rem, 3vw, 2.1rem);
+      margin: 0 0 8px; color: var(--brand); letter-spacing: -.02em;
+    }
+    .lead { margin: 0 0 20px; color: var(--muted); max-width: 62ch; line-height: 1.5; }
+    .pipeline {
+      display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-bottom: 18px;
+    }
+    .pipe {
+      background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+      padding: 12px 10px; text-align: center; box-shadow: var(--shadow);
+      transition: .25s ease; opacity: .55; transform: scale(.98);
+    }
+    .pipe.on { opacity: 1; transform: none; border-color: #86c5b0; box-shadow: 0 0 0 3px rgba(13,110,86,.12); }
+    .pipe.done { opacity: 1; border-color: #86efac; background: #f0fdf4; }
+    .pipe .n {
+      width: 24px; height: 24px; margin: 0 auto 8px; border-radius: 50%;
+      background: #e8efea; color: var(--muted); font-weight: 800; font-size: .75rem;
+      display: grid; place-items: center;
+    }
+    .pipe.on .n, .pipe.done .n { background: var(--brand); color: #fff; }
+    .pipe strong { display: block; font-size: .78rem; margin-bottom: 2px; }
+    .pipe span { font-size: .68rem; color: var(--muted); line-height: 1.3; }
+    .controls {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 16px;
+      background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
+      padding: 14px; box-shadow: var(--shadow);
+    }
+    .field { display: grid; gap: 6px; }
+    .field label { font-size: .72rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+    select, button.run, input[type="url"], input[type="text"] {
+      font: inherit; padding: 11px 14px; border-radius: 11px; border: 1px solid var(--line);
+    }
+    select { min-width: 180px; background: #fff; }
+    input[type="url"], input[type="text"] {
+      min-width: min(420px, 70vw); background: #fff; width: 100%;
+    }
+    .mode-tabs { display: flex; gap: 8px; margin-bottom: 10px; width: 100%; }
+    .mode-tabs button {
+      flex: 1; border: 1px solid var(--line); background: #f7faf8; border-radius: 11px;
+      padding: 10px; font: inherit; font-weight: 700; font-size: .85rem; cursor: pointer; color: var(--muted);
+    }
+    .mode-tabs button.active { background: var(--brand); color: #fff; border-color: var(--brand); }
+    .link-panel { display: none; width: 100%; gap: 10px; flex-wrap: wrap; align-items: end; }
+    .link-panel.show { display: flex; }
+    .sample-panel { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; }
+    .sample-panel.hide { display: none; }
+    .hint-box {
+      width: 100%; font-size: .8rem; color: var(--muted); line-height: 1.4;
+      background: #f7faf8; border-radius: 10px; padding: 10px 12px; border: 1px dashed var(--line);
+    }
+    .recent {
+      width: 100%; max-height: 140px; overflow: auto; display: grid; gap: 6px;
+    }
+    .recent button {
+      text-align: left; border: 1px solid var(--line); background: #fff; border-radius: 10px;
+      padding: 8px 10px; font: inherit; font-size: .78rem; cursor: pointer;
+    }
+    .recent button:hover { border-color: #86c5b0; background: #f0fdf4; }
+    .recent strong { display: block; font-size: .82rem; color: var(--ink); }
+    .recent span { color: var(--muted); word-break: break-all; }
+    button.run {
+      background: var(--brand); color: #fff; border-color: var(--brand); font-weight: 750;
+      cursor: pointer; box-shadow: 0 8px 18px rgba(13,110,86,.25);
+    }
+    button.run:disabled { opacity: .55; cursor: wait; }
+    button.reset {
+      background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 11px;
+      padding: 11px 14px; font: inherit; font-weight: 650; cursor: pointer;
+    }
+    .stage {
+      display: grid; grid-template-columns: 1.15fr .85fr; gap: 14px;
+    }
+    .card {
+      background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
+      padding: 16px; box-shadow: var(--shadow); margin-bottom: 14px;
+    }
+    .card h2 { margin: 0 0 10px; font-size: 1rem; }
+    .card h2 span { color: var(--muted); font-size: .75rem; font-weight: 600; }
+    .log {
+      font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .78rem;
+      background: #0f1a15; color: #b7f7d0; border-radius: 12px; padding: 14px;
+      min-height: 280px; max-height: 420px; overflow: auto; line-height: 1.55;
+    }
+    .log .dim { color: #6b9080; }
+    .log .ok { color: #4ade80; }
+    .log .warn { color: #fbbf24; }
+    .log .bad { color: #f87171; }
+    .log .info { color: #7dd3fc; }
+    .rubric { display: grid; gap: 8px; }
+    .rub-row {
+      display: grid; grid-template-columns: 1fr 70px 56px; gap: 8px; align-items: center;
+      font-size: .84rem;
+    }
+    .rub-row .track { height: 9px; background: #e8efea; border-radius: 999px; overflow: hidden; }
+    .rub-row .fill {
+      height: 100%; width: 0; background: linear-gradient(90deg, #0d6e56, #34d399);
+      border-radius: 999px; transition: width .7s ease;
+    }
+    .rub-row .fill.mid { background: linear-gradient(90deg, #c45c26, #f59e0b); }
+    .rub-row .fill.low { background: linear-gradient(90deg, #b91c1c, #f87171); }
+    .big-score {
+      text-align: center; padding: 18px 12px; border-radius: 14px; background: #f0fdf4;
+      border: 1px solid #bbf7d0; margin-bottom: 12px;
+    }
+    .big-score .label { font-size: .75rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+    .big-score .val {
+      font-family: Fraunces, Georgia, serif; font-size: 3rem; color: var(--brand); margin: 4px 0;
+    }
+    .big-score.bad-band { background: #fef2f2; border-color: #fecaca; }
+    .big-score.bad-band .val { color: var(--bad); }
+    .big-score.mid-band { background: #fff7ed; border-color: #fed7aa; }
+    .big-score.mid-band .val { color: var(--warn); }
+    .pillars { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .p {
+      border: 1px solid var(--line); border-radius: 12px; padding: 10px; background: #f8fbf9;
+      opacity: .35; transition: .3s ease;
+    }
+    .p.on { opacity: 1; }
+    .p .pn { font-size: .68rem; font-weight: 700; color: var(--muted); text-transform: uppercase; }
+    .p .ps { font-family: Fraunces, Georgia, serif; font-size: 1.35rem; }
+    .p .pw { font-size: .7rem; color: var(--muted); }
+    .formula {
+      font-size: .82rem; line-height: 1.55; color: var(--muted); background: #f7faf8;
+      border-radius: 12px; padding: 12px; border: 1px dashed var(--line);
+    }
+    .formula strong { color: var(--ink); }
+    .cat-pill {
+      display: inline-flex; padding: 6px 12px; border-radius: 999px; color: #fff;
+      font-weight: 800; font-size: .85rem; margin-top: 6px;
+    }
+    .cat-pill.A { background: var(--brand); }
+    .cat-pill.B { background: #1a6bb5; }
+    .cat-pill.C { background: var(--warn); }
+    .cat-pill.D { background: var(--bad); }
+    .compare {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: .82rem;
+    }
+    .compare div {
+      background: #f8fbf9; border: 1px solid var(--line); border-radius: 12px; padding: 10px;
+    }
+    .compare ul { margin: 6px 0 0; padding-left: 16px; color: var(--muted); }
+    .compare li.miss { color: var(--bad); }
+    .compare li.hit { color: var(--ok); }
+    @media (max-width: 900px) {
+      .pipeline { grid-template-columns: repeat(3, 1fr); }
+      .stage, .pillars, .compare { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <a class="back" href="/">← Dashboard</a>
+    <h1>Live AI Audit Flow</h1>
+    <p class="lead">
+      Sample chalao <strong>ya class / recording link paste karo</strong> — AI audit flow live dikhega
+      (recording → transcript → lesson plan → marks → final score). Stage pe milne wali link auto-match bhi hoti hai.
+    </p>
+
+    <div class="pipeline" id="pipeline">
+      <div class="pipe" data-step="0"><div class="n">1</div><strong>Recording</strong><span>class video in</span></div>
+      <div class="pipe" data-step="1"><div class="n">2</div><strong>AI Transcribe</strong><span>speech → text</span></div>
+      <div class="pipe" data-step="2"><div class="n">3</div><strong>Lesson Plan</strong><span>activities match</span></div>
+      <div class="pipe" data-step="3"><div class="n">4</div><strong>Rubric Score</strong><span>6 AI params</span></div>
+      <div class="pipe" data-step="4"><div class="n">5</div><strong>6 Pillars</strong><span>portal + AI</span></div>
+      <div class="pipe" data-step="5"><div class="n">6</div><strong>Final Mark</strong><span>score + category</span></div>
+    </div>
+
+    <div class="controls">
+      <div class="mode-tabs">
+        <button type="button" class="active" data-mode="sample">Sample class</button>
+        <button type="button" data-mode="link">Paste class link</button>
+      </div>
+
+      <div class="sample-panel" id="samplePanel">
+        <div class="field">
+          <label>Sample class</label>
+          <select id="sample">
+            <option value="phonics_good">Phonics · strong class</option>
+            <option value="phonics_weak">Phonics · weak class</option>
+            <option value="ps_mixed">Public Speaking · mixed</option>
+            <option value="math_ok">Math · average</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="link-panel" id="linkPanel">
+        <div class="field" style="flex:1; min-width:min(420px,70vw)">
+          <label>Class / recording / Meet / Drive link</label>
+          <input id="classLink" type="url" placeholder="https://… recording, Drive, Meet, Zoom, R2 link paste karo" />
+        </div>
+        <div class="field">
+          <label>Course rubric</label>
+          <select id="linkCourse">
+            <option>Phonics</option>
+            <option>Public Speaking</option>
+            <option>Mathematics</option>
+            <option>Hindi</option>
+            <option>Grammar</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Teacher name (optional)</label>
+          <input id="linkTeacher" type="text" placeholder="Auto from stage if found" style="min-width:180px" />
+        </div>
+        <button class="reset" id="fetchDetailsBtn" type="button">Fetch details</button>
+        <div class="hint-box">
+          Link paste karke <strong>Fetch details</strong> dabao — teacher, batch, students stage se aayenge.
+          Neeche recent recordings se bhi pick kar sakte ho.
+        </div>
+        <div id="linkDetails" class="hint-box" style="display:none; border-style:solid; background:#f0fdf4; border-color:#86efac"></div>
+        <div class="recent" id="recentList"><div class="muted">Loading stage recordings…</div></div>
+      </div>
+
+      <div class="field">
+        <label>Speed</label>
+        <select id="speed">
+          <option value="700">Normal</option>
+          <option value="350">Fast</option>
+          <option value="1100">Slow</option>
+        </select>
+      </div>
+      <button class="run" id="runBtn" type="button">▶ Run Live AI Audit</button>
+      <button class="reset" id="resetBtn" type="button">Reset</button>
+    </div>
+
+    <div class="stage">
+      <div>
+        <div class="card">
+          <h2>AI engine live log <span>kaise soch raha hai</span></h2>
+          <div class="log" id="log"><div class="dim">Ready. Sample select karke Run dabao…</div></div>
+        </div>
+        <div class="card">
+          <h2>Lesson plan check <span>course-specific</span></h2>
+          <div class="compare" id="compare">
+            <div><strong>Planned activities</strong><ul id="planned"><li class="dim">—</li></ul></div>
+            <div><strong>AI detected in recording</strong><ul id="detected"><li class="dim">—</li></ul></div>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="card">
+          <h2>AI Class Quality marks <span>pillar weight 30%</span></h2>
+          <div class="big-score" id="cqBox">
+            <div class="label">Class Quality Score</div>
+            <div class="val" id="cqVal">—</div>
+            <div class="muted" id="cqNote" style="font-size:.8rem">Waiting for audit…</div>
+          </div>
+          <div class="rubric" id="rubric"></div>
+        </div>
+        <div class="card">
+          <h2>Teacher Success Score <span>6 pillars combined</span></h2>
+          <div class="pillars" id="pillars"></div>
+          <div style="margin-top:12px; text-align:center">
+            <div class="label muted" style="font-size:.72rem; font-weight:700; letter-spacing:.05em; text-transform:uppercase">Final combined score</div>
+            <div style="font-family:Fraunces,Georgia,serif; font-size:2.4rem" id="finalVal">—</div>
+            <div id="catOut"></div>
+          </div>
+          <div class="formula" id="formula" style="margin-top:12px">
+            Final = (Quality×30%) + (Parent×20%) + (Reliability×15%) + (Course×15%) + (Capability×10%) + (Productivity×10%)
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const RUBRIC_WEIGHTS = [
+      { key: "lesson", name: "Lesson plan adherence", w: 25 },
+      { key: "interact", name: "Student interaction", w: 20 },
+      { key: "method", name: "Teaching methodology", w: 20 },
+      { key: "duration", name: "Full class duration", w: 15 },
+      { key: "ppt", name: "PPT / material share", w: 10 },
+      { key: "ready", name: "Classroom readiness", w: 10 },
+    ];
+
+    const SAMPLES = {
+      phonics_good: {
+        title: "Phonics L2 · Priya Sharma · 45 min",
+        course: "Phonics",
+        planned: ["Warm-up sounds", "Blending drill", "Decodable read", "Sight words", "Exit ticket", "Homework brief"],
+        detected: ["Warm-up sounds", "Blending drill", "Decodable read", "Sight words", "Homework brief"],
+        missed: ["Exit ticket"],
+        scores: { lesson: 88, interact: 92, method: 90, duration: 95, ppt: 100, ready: 96 },
+        pillars: { parent: 91, reliability: 94, course: 86, capability: 78, productivity: 72 },
+        notes: {
+          interact: "14 teacher prompts, strong turn-taking",
+          ppt: "Screen-share PPT full session",
+          duration: "44:20 / 45:00",
+        },
+      },
+      phonics_weak: {
+        title: "Phonics L1 · Weak sample · 45 min",
+        course: "Phonics",
+        planned: ["Warm-up sounds", "Blending drill", "Decodable read", "Sight words", "Exit ticket", "Homework brief"],
+        detected: ["Warm-up sounds", "Sight words"],
+        missed: ["Blending drill", "Decodable read", "Exit ticket", "Homework brief"],
+        scores: { lesson: 42, interact: 38, method: 45, duration: 55, ppt: 20, ready: 70 },
+        pillars: { parent: 52, reliability: 61, course: 48, capability: 35, productivity: 40 },
+        notes: {
+          interact: "Teacher talk-time 71% (too high for phonics)",
+          ppt: "No PPT share detected",
+          duration: "Ended 12 min early",
+        },
+      },
+      ps_mixed: {
+        title: "Public Speaking Batch B · mixed",
+        course: "Public Speaking",
+        planned: ["Icebreaker", "Speech model", "Student speech 1", "Student speech 2", "Peer feedback", "Closing tips"],
+        detected: ["Icebreaker", "Speech model", "Student speech 1", "Closing tips"],
+        missed: ["Student speech 2", "Peer feedback"],
+        scores: { lesson: 62, interact: 48, method: 70, duration: 58, ppt: 80, ready: 88 },
+        pillars: { parent: 68, reliability: 75, course: 64, capability: 55, productivity: 60 },
+        notes: {
+          interact: "Only 1 student speech vs planned 2; teacher-dominated",
+          method: "PS facilitation rubric: Q&A weak",
+          duration: "Ended 11 min early",
+        },
+      },
+      math_ok: {
+        title: "Mathematics · Fractions · average",
+        course: "Mathematics",
+        planned: ["Hook problem", "Concept explain", "Guided practice", "Independent practice", "Exit check"],
+        detected: ["Hook problem", "Concept explain", "Guided practice", "Exit check"],
+        missed: ["Independent practice"],
+        scores: { lesson: 78, interact: 70, method: 82, duration: 90, ppt: 85, ready: 92 },
+        pillars: { parent: 74, reliability: 88, course: 71, capability: 60, productivity: 66 },
+        notes: {
+          interact: "3 CFU questions (target ≥6)",
+          method: "Whiteboard examples clear",
+          duration: "Full duration OK",
+        },
+      },
+    };
+
+    const logEl = document.getElementById("log");
+    const runBtn = document.getElementById("runBtn");
+    let running = false;
+    let mode = "sample";
+    let linkAuditPayload = null;
+
+    function sleep(ms) {
+      return new Promise((r) => setTimeout(r, ms));
+    }
+
+    function log(msg, cls = "") {
+      const line = document.createElement("div");
+      if (cls) line.className = cls;
+      line.textContent = msg;
+      logEl.appendChild(line);
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function setPipe(step, mode) {
+      document.querySelectorAll(".pipe").forEach((el) => {
+        const s = Number(el.dataset.step);
+        el.classList.remove("on", "done");
+        if (mode === "reset") return;
+        if (s < step) el.classList.add("done");
+        if (s === step) el.classList.add("on");
+        if (mode === "all-done") el.classList.add("done");
+      });
+      if (mode === "all-done") {
+        document.querySelectorAll(".pipe").forEach((el) => el.classList.add("done"));
+      }
+    }
+
+    function fillTone(score) {
+      if (score >= 75) return "";
+      if (score >= 55) return "mid";
+      return "low";
+    }
+
+    function category(score) {
+      if (score >= 85) return "A";
+      if (score >= 70) return "B";
+      if (score >= 50) return "C";
+      return "D";
+    }
+
+    function qualityFromRubric(scores) {
+      let sum = 0;
+      RUBRIC_WEIGHTS.forEach((r) => {
+        sum += scores[r.key] * (r.w / 100);
+      });
+      return Math.round(sum);
+    }
+
+    function finalScore(quality, pillars) {
+      return Math.round(
+        quality * 0.3 +
+          pillars.parent * 0.2 +
+          pillars.reliability * 0.15 +
+          pillars.course * 0.15 +
+          pillars.capability * 0.1 +
+          pillars.productivity * 0.1
+      );
+    }
+
+    function resetUI() {
+      setPipe(0, "reset");
+      logEl.innerHTML = `<div class="dim">Ready. Sample select karke Run dabao…</div>`;
+      document.getElementById("planned").innerHTML = `<li class="dim">—</li>`;
+      document.getElementById("detected").innerHTML = `<li class="dim">—</li>`;
+      document.getElementById("cqVal").textContent = "—";
+      document.getElementById("cqNote").textContent = "Waiting for audit…";
+      document.getElementById("cqBox").className = "big-score";
+      document.getElementById("finalVal").textContent = "—";
+      document.getElementById("catOut").innerHTML = "";
+      document.getElementById("formula").innerHTML =
+        "Final = (Quality×30%) + (Parent×20%) + (Reliability×15%) + (Course×15%) + (Capability×10%) + (Productivity×10%)";
+      document.getElementById("rubric").innerHTML = RUBRIC_WEIGHTS.map(
+        (r) => `
+        <div class="rub-row" data-key="${r.key}">
+          <div>${r.name} <span class="muted">(${r.w}%)</span></div>
+          <div class="track"><div class="fill" id="fill-${r.key}"></div></div>
+          <strong id="sc-${r.key}">—</strong>
+        </div>`
+      ).join("");
+      document.getElementById("pillars").innerHTML = [
+        ["quality", "Class Quality", "30%"],
+        ["parent", "Parent Satisfaction", "20%"],
+        ["reliability", "Reliability", "15%"],
+        ["course", "Course Performance", "15%"],
+        ["capability", "Capability", "10%"],
+        ["productivity", "Productivity", "10%"],
+      ]
+        .map(
+          ([k, n, w]) => `
+        <div class="p" id="p-${k}">
+          <div class="pn">${n}</div>
+          <div class="ps" id="ps-${k}">—</div>
+          <div class="pw">Weight ${w}</div>
+        </div>`
+        )
+        .join("");
+    }
+
+    function setMode(next) {
+      mode = next;
+      document.querySelectorAll(".mode-tabs button").forEach((b) => {
+        b.classList.toggle("active", b.dataset.mode === next);
+      });
+      document.getElementById("samplePanel").classList.toggle("hide", next !== "sample");
+      document.getElementById("linkPanel").classList.toggle("show", next === "link");
+    }
+
+    function renderLinkDetails(resolved) {
+      const box = document.getElementById("linkDetails");
+      const d = resolved?.details || resolved?.session;
+      if (!resolved?.found || !d) {
+        box.style.display = "block";
+        box.style.background = "#fff7ed";
+        box.style.borderColor = "#fdba74";
+        box.innerHTML = `<strong>Stage match nahi mila</strong><br/>Link accept hogi, lekin batch/student auto-fill nahi hua.`;
+        return;
+      }
+      const students = (d.studentNames || []).length
+        ? d.studentNames.join(", ")
+        : "No active students on this batch";
+      box.style.display = "block";
+      box.style.background = "#f0fdf4";
+      box.style.borderColor = "#86efac";
+      box.innerHTML = `
+        <strong>Stage details mil gaye</strong><br/>
+        <strong>Teacher:</strong> ${d.teacherName || "—"} ${d.teacherPhone ? "(" + d.teacherPhone + ")" : ""}<br/>
+        <strong>Batch:</strong> ${d.batchName || "—"} ${d.batchId ? "(#" + d.batchId + ")" : ""} ${d.batchStatus ? "· " + d.batchStatus : ""}<br/>
+        <strong>Session:</strong> ${d.sessionName || "—"} ${d.sessionId ? "(#" + d.sessionId + ")" : ""}<br/>
+        <strong>When:</strong> ${d.sessionDateTime || "—"}<br/>
+        <strong>Students:</strong> ${students}<br/>
+        <strong>Recording:</strong> ${d.durationSec ? Math.round(d.durationSec / 60) + " min" : "—"} · quality ${d.quality || "n/a"}
+      `;
+      if (d.teacherName) document.getElementById("linkTeacher").value = d.teacherName;
+    }
+
+    let selectedSessionId = null;
+
+    async function fetchLinkDetails() {
+      const link = document.getElementById("classLink").value.trim();
+      const box = document.getElementById("linkDetails");
+      if (!link && !selectedSessionId) {
+        box.style.display = "block";
+        box.innerHTML = "Pehle link paste karo ya recent session pick karo.";
+        return null;
+      }
+      box.style.display = "block";
+      box.innerHTML = "Stage se details fetch ho rahi hain…";
+      const res = await fetch("/api/resolve-link", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ link, sessionId: selectedSessionId }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      renderLinkDetails(data.resolved);
+      return data.resolved;
+    }
+
+    async function loadRecent() {
+      const box = document.getElementById("recentList");
+      try {
+        const res = await fetch("/api/recent-recordings");
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || "Failed");
+        if (!data.recordings?.length) {
+          box.innerHTML = `<div class="muted">Stage pe recent recording links nahi mile.</div>`;
+          return;
+        }
+        box.innerHTML = data.recordings
+          .map(
+            (r) => `
+          <button type="button" data-sid="${r.sessionId}" data-link="${encodeURIComponent(r.link || ("session:" + r.sessionId))}" data-teacher="${encodeURIComponent(r.teacherName || "")}">
+            <strong>${r.teacherName || "Teacher"} · ${r.batchName || "batch?"} · ${r.sessionName || "session #" + r.sessionId}</strong>
+            <span>#${r.sessionId} · ${r.durationSec ? Math.round(r.durationSec / 60) + " min · " : ""}${r.quality || "quality n/a"}</span>
+          </button>`
+          )
+          .join("");
+        box.querySelectorAll("button").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            selectedSessionId = Number(btn.dataset.sid);
+            document.getElementById("classLink").value = `session:${selectedSessionId}`;
+            const t = decodeURIComponent(btn.dataset.teacher || "");
+            if (t) document.getElementById("linkTeacher").value = t;
+            try {
+              await fetchLinkDetails();
+            } catch (err) {
+              document.getElementById("linkDetails").style.display = "block";
+              document.getElementById("linkDetails").innerHTML = err.message;
+            }
+          });
+        });
+      } catch (err) {
+        box.innerHTML = `<div class="muted">Recent load failed: ${err.message}</div>`;
+      }
+    }
+
+    async function resolveLinkSample() {
+      const link = document.getElementById("classLink").value.trim();
+      if (!link) throw new Error("Pehle class / recording link paste karo");
+      const course = document.getElementById("linkCourse").value;
+      const teacherName = document.getElementById("linkTeacher").value.trim();
+      log(`[IN] Resolving pasted link against stage DB…`, "info");
+      log(`     ${link}`, "dim");
+      const res = await fetch("/api/audit-link", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ link, course, teacherName, sessionId: selectedSessionId }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      linkAuditPayload = data;
+      renderLinkDetails(data.resolved);
+      if (data.resolved?.found) {
+        log(`[OK] Stage match found`, "ok");
+        const d = data.resolved.details || data.resolved.session || {};
+        log(`     Teacher: ${d.teacherName || "—"}`, "ok");
+        log(`     Batch: ${d.batchName || "—"} (#${d.batchId || "—"})`, "ok");
+        log(`     Session: ${d.sessionName || "—"} (#${d.sessionId || "—"})`, "ok");
+        log(
+          `     Students: ${(d.studentNames || []).length ? d.studentNames.join(", ") : "none listed"}`,
+          "ok"
+        );
+        if (!teacherName && d.teacherName) {
+          document.getElementById("linkTeacher").value = d.teacherName;
+        }
+        if (data.resolved.meeting) {
+          log(`     Live meet: ${data.resolved.meeting.title || data.resolved.meeting.link}`, "ok");
+        }
+      } else {
+        log(`[WARN] Stage mein exact link nahi mili — phir bhi audit pipeline chalega`, "warn");
+      }
+      if (data.audit?.meta?.demoNote) log(`     ${data.audit.meta.demoNote}`, "dim");
+      return data.audit;
+    }
+
+    async function runAudit() {
+      if (running) return;
+      running = true;
+      runBtn.disabled = true;
+      resetUI();
+      const delay = Number(document.getElementById("speed").value);
+      let sample;
+      try {
+        logEl.innerHTML = "";
+        if (mode === "link") {
+          sample = await resolveLinkSample();
+        } else {
+          sample = SAMPLES[document.getElementById("sample").value];
+        }
+      } catch (err) {
+        log(`[ERR] ${err.message}`, "bad");
+        running = false;
+        runBtn.disabled = false;
+        return;
+      }
+
+      const q = qualityFromRubric(sample.scores);
+      const fin = finalScore(q, sample.pillars);
+      const cat = category(fin);
+
+      setPipe(0);
+      log(`[IN] Class recording received`, "info");
+      log(`     ${sample.title}`);
+      if (mode === "link") log(`     Source link accepted for AI pipeline`, "ok");
+      log(`     Course rubric locked: ${sample.course} (not generic)`, "ok");
+      await sleep(delay);
+
+      setPipe(1);
+      log(`[AI] Transcribing audio…`, "info");
+      await sleep(delay);
+      log(`     Transcript ready · ~${1200 + Math.floor(Math.random() * 400)} words`, "ok");
+      log(`     Speaker diarization: Teacher + Students`, "dim");
+      await sleep(delay * 0.7);
+
+      setPipe(2);
+      log(`[AI] Comparing transcript ↔ ${sample.course} lesson plan…`, "info");
+      document.getElementById("planned").innerHTML = sample.planned
+        .map((a) => `<li class="${sample.missed.includes(a) ? "miss" : "hit"}">${a}${sample.missed.includes(a) ? " (missed)" : ""}</li>`)
+        .join("");
+      document.getElementById("detected").innerHTML = sample.detected
+        .map((a) => `<li class="hit">${a}</li>`)
+        .join("");
+      await sleep(delay);
+      log(`     Covered ${sample.detected.length}/${sample.planned.length} activities`, sample.missed.length ? "warn" : "ok");
+      sample.missed.forEach((m) => log(`     Missed: ${m}`, "bad"));
+      await sleep(delay * 0.6);
+
+      setPipe(3);
+      log(`[AI] Scoring against ${sample.course} teaching rubric…`, "info");
+      for (const r of RUBRIC_WEIGHTS) {
+        const score = sample.scores[r.key];
+        const fill = document.getElementById(`fill-${r.key}`);
+        fill.className = `fill ${fillTone(score)}`;
+        fill.style.width = `${score}%`;
+        document.getElementById(`sc-${r.key}`).textContent = score;
+        const note = sample.notes?.[r.key];
+        log(`     ${r.name}: ${score}/100${note ? " · " + note : ""}`, fillTone(score) === "low" ? "bad" : fillTone(score) === "mid" ? "warn" : "ok");
+        await sleep(delay * 0.55);
+      }
+      const cqBox = document.getElementById("cqBox");
+      document.getElementById("cqVal").textContent = q;
+      document.getElementById("cqNote").textContent =
+        `Weighted: lesson ${RUBRIC_WEIGHTS[0].w}% + interact ${RUBRIC_WEIGHTS[1].w}% + method ${RUBRIC_WEIGHTS[2].w}% + duration ${RUBRIC_WEIGHTS[3].w}% + PPT ${RUBRIC_WEIGHTS[4].w}% + ready ${RUBRIC_WEIGHTS[5].w}%`;
+      cqBox.className = `big-score ${q >= 75 ? "" : q >= 55 ? "mid-band" : "bad-band"}`;
+      log(`[OUT] Class Quality (AI) = ${q}/100`, q >= 75 ? "ok" : q >= 55 ? "warn" : "bad");
+      await sleep(delay);
+
+      setPipe(4);
+      log(`[SYS] Pulling other pillars from ClassMonitor portal…`, "info");
+      const map = {
+        quality: q,
+        parent: sample.pillars.parent,
+        reliability: sample.pillars.reliability,
+        course: sample.pillars.course,
+        capability: sample.pillars.capability,
+        productivity: sample.pillars.productivity,
+      };
+      for (const [k, v] of Object.entries(map)) {
+        document.getElementById(`p-${k}`).classList.add("on");
+        document.getElementById(`ps-${k}`).textContent = v;
+        log(`     Pillar ${k}: ${v}`, "dim");
+        await sleep(delay * 0.4);
+      }
+      await sleep(delay * 0.5);
+
+      setPipe(5);
+      log(`[SYS] Computing Teacher Success Score…`, "info");
+      await sleep(delay);
+      document.getElementById("finalVal").textContent = fin;
+      document.getElementById("catOut").innerHTML = `<span class="cat-pill ${cat}">Category ${cat}</span>`;
+      document.getElementById("formula").innerHTML = `
+        <strong>${fin}</strong> =
+        (${q}×30%) + (${sample.pillars.parent}×20%) + (${sample.pillars.reliability}×15%) +
+        (${sample.pillars.course}×15%) + (${sample.pillars.capability}×10%) + (${sample.pillars.productivity}×10%)
+        <br/>Category <strong>${cat}</strong>
+        ${cat === "A" ? " · Priority allocation / recognition" : ""}
+        ${cat === "B" ? " · Growth coaching" : ""}
+        ${cat === "C" ? " · Mandatory training + TIP" : ""}
+        ${cat === "D" ? " · Management intervention" : ""}
+      `;
+      log(`[OUT] Teacher Success Score = ${fin} → Category ${cat}`, fin >= 70 ? "ok" : fin >= 50 ? "warn" : "bad");
+      if (q < 60) log(`[ALERT] AI class score < 60 → extra recording audit triggered`, "warn");
+      if (cat === "C" || cat === "D") log(`[ALERT] TIP recommended in Intervention Centre`, "warn");
+      log(`[DONE] Audit report saved with timestamps + AI confidence`, "ok");
+      setPipe(5, "all-done");
+
+      running = false;
+      runBtn.disabled = false;
+    }
+
+    document.querySelectorAll(".mode-tabs button").forEach((btn) => {
+      btn.addEventListener("click", () => setMode(btn.dataset.mode));
+    });
+    document.getElementById("runBtn").addEventListener("click", runAudit);
+    document.getElementById("resetBtn").addEventListener("click", () => {
+      if (running) return;
+      resetUI();
+    });
+    document.getElementById("fetchDetailsBtn").addEventListener("click", async () => {
+      try {
+        await fetchLinkDetails();
+      } catch (err) {
+        const box = document.getElementById("linkDetails");
+        box.style.display = "block";
+        box.style.background = "#fef2f2";
+        box.innerHTML = `Error: ${err.message}`;
+      }
+    });
+    document.getElementById("classLink").addEventListener("input", () => {
+      // Manual paste = resolve by URL, not previous session pick
+      selectedSessionId = null;
+    });
+    document.getElementById("classLink").addEventListener("change", async () => {
+      if (!document.getElementById("classLink").value.trim()) return;
+      try {
+        await fetchLinkDetails();
+      } catch {
+        /* ignore until Fetch clicked */
+      }
+    });
+    resetUI();
+    loadRecent();
+  </script>
+</body>
+</html>
