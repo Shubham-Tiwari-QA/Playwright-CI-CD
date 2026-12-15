@@ -458,6 +458,24 @@
         <button id="mailBtn" type="button">Send mail only</button>
         <button id="runBtn" type="button">Run Full Flow + Mail</button>
       </div>
+      <details class="section" style="margin-top:16px;">
+        <summary>Teacher Portal — End a Selected Session</summary>
+        <div class="fields">
+          <div class="field">
+            <label for="endBatchId">Batch ID to end</label>
+            <input id="endBatchId" inputmode="numeric" placeholder="e.g. 773" />
+          </div>
+          <div class="field">
+            <label for="endSessionId">Session ID to end</label>
+            <input id="endSessionId" inputmode="numeric" placeholder="e.g. 11132" />
+          </div>
+          <div class="field full">
+            <button id="endSelectedSessionBtn" type="button" style="background:#b91c1c;">End Selected Session on Teacher Portal</button>
+            <div class="email-hint">This is a separate live action. It does not run the full flow or send email.</div>
+            <div id="endSessionResult" class="email-hint" aria-live="polite"></div>
+          </div>
+        </div>
+      </details>
       <label class="check" style="margin:10px 0 0;display:flex;align-items:center;gap:8px;">
         <input type="checkbox" id="keepLastSaved" checked />
         <span>Stage + Live alag-alag save — har tab ki apni last details</span>
@@ -542,6 +560,10 @@
     const addLinkBtn = document.getElementById('addLinkBtn');
     const linkHidden = document.getElementById('SESSION_FLOW_EXTRA_LINKS');
     const timeSlotSelect = document.getElementById('SESSION_FLOW_TIME_LABEL');
+    const endBatchId = document.getElementById('endBatchId');
+    const endSessionId = document.getElementById('endSessionId');
+    const endSelectedSessionBtn = document.getElementById('endSelectedSessionBtn');
+    const endSessionResult = document.getElementById('endSessionResult');
 
     let emailRecipients = [];
     /** @type {{label:string,url:string}[]} */
@@ -1013,6 +1035,8 @@
       renderEmails();
       extraLinks = parseLinkBlob(cfg.SESSION_FLOW_EXTRA_LINKS || '');
       renderLinks();
+      endBatchId.value = cfg.BATCH_ID || cfg.SESSION_FLOW_BATCH_ID || '';
+      endSessionId.value = cfg.SESSION_ID || cfg.SESSION_FLOW_SESSION_ID || '';
       syncTargetUi(cfg.SESSION_FLOW_TARGET || cfg.FLOW_TARGET || 'stage');
     }
 
@@ -1126,6 +1150,42 @@
         statusEl.className = 'status bad';
         statusEl.textContent = String(err.message || err);
         setBusy(false);
+      }
+    });
+
+    endSelectedSessionBtn.addEventListener('click', async () => {
+      const batchId = endBatchId.value.trim();
+      const sessionId = endSessionId.value.trim();
+      if (!batchId || !sessionId) {
+        statusEl.className = 'status bad';
+        statusEl.textContent = 'Enter both Batch ID and Session ID first.';
+        return;
+      }
+      if (!window.confirm(`End Session ${sessionId} in Batch ${batchId} on Teacher Portal?`)) return;
+      try {
+        setBusy(true);
+        endSelectedSessionBtn.disabled = true;
+        endSessionResult.textContent = `Request sent: Batch ${batchId} ? Session ${sessionId} ? Teacher Portal action in progress.`;
+        statusEl.className = 'status run';
+        statusEl.textContent = `Ending Session ${sessionId} on Teacher Portal?`;
+        const data = await api('/api/end-session', {
+          method: 'POST',
+          body: JSON.stringify({ batchId, sessionId, ...formData() }),
+        });
+        statusEl.className = 'status ' + (data.ok ? 'ok' : 'bad');
+        statusEl.textContent = data.ok ? `Session ${sessionId} ended successfully.` : (data.error || 'Could not end session.');
+        if (data.ok) {
+          endSessionResult.textContent = `Completed: Batch ${batchId} ? Session ${sessionId} marked ended on Teacher Portal.`;
+          endSelectedSessionBtn.textContent = `Completed ? Session ${sessionId} Ended`;
+        } else {
+          endSessionResult.textContent = `Not completed: Batch ${batchId} ? Session ${sessionId} ? ${data.error || 'Review the message above.'}`;
+        }
+      } catch (err) {
+        statusEl.className = 'status bad';
+        statusEl.textContent = String(err.message || err);
+      } finally {
+        setBusy(false);
+        if (!endSelectedSessionBtn.textContent.startsWith('Completed')) endSelectedSessionBtn.disabled = false;
       }
     });
 

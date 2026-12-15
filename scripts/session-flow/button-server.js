@@ -750,6 +750,50 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  if (req.method === 'POST' && url.pathname === '/api/end-session') {
+    try {
+      const body = await readBody(req);
+      const batchId = String(body.batchId || '').trim();
+      const sessionId = String(body.sessionId || '').trim();
+      if (!batchId || !sessionId) {
+        return sendJson(res, 400, { ok: false, error: 'Batch ID and Session ID are required.' });
+      }
+      const cleaned = sanitizeOverrides(body);
+      if (Object.keys(cleaned).length) upsertEnvKeys(cleaned);
+      const cfg = getConfig();
+      const target = resolveTarget({ target: cfg.SESSION_FLOW_TARGET || cfg.FLOW_TARGET || 'stage' });
+      const urls = urlsForTarget(target);
+      const teacherPhone = target === 'prod'
+        ? (cfg.SESSION_FLOW_LIVE_TEACHER_PHONE || loadLiveTestTeacherPhone())
+        : (cfg.SESSION_FLOW_TEACHER_PHONE || cfg.TEACHER_PHONE || '');
+      pushLog(`Ending selected Teacher Portal session ? batch ${batchId} ? session ${sessionId}`);
+      const result = await runCommand(nodeBin(), [path.join(root, 'scripts', 'session-flow', 'end-teacher-session.js')], {
+        SESSION_FLOW_TARGET: target,
+        FLOW_TARGET: target,
+        BATCH_ID: batchId,
+        SESSION_ID: sessionId,
+        SESSION_FLOW_END_BATCH_ID: batchId,
+        SESSION_FLOW_END_SESSION_ID: sessionId,
+        SESSION_FLOW_TEACHER_PHONE: teacherPhone,
+        TEACHER_PHONE: teacherPhone,
+        SESSION_FLOW_TEACHER_OTP: cfg.SESSION_FLOW_TEACHER_OTP || cfg.TEACHER_OTP || '',
+        TEACHER_OTP: cfg.TEACHER_OTP || cfg.SESSION_FLOW_TEACHER_OTP || '',
+        TEACHER_BASE_URL: urls.TEACHER_BASE_URL,
+        TEACHER_LOGIN_URL: urls.TEACHER_LOGIN_URL,
+        PLAYWRIGHT_CHANNEL: cfg.PLAYWRIGHT_CHANNEL || 'chrome',
+        LIVE_HTTP_USER: cfg.LIVE_HTTP_USER || '',
+        LIVE_HTTP_PASSWORD: cfg.LIVE_HTTP_PASSWORD || '',
+      });
+      const ok = result.code === 0;
+      return sendJson(res, ok ? 200 : 500, {
+        ok,
+        error: ok ? null : String(result.stderr || result.stdout || 'Could not end session.').slice(-600),
+      });
+    } catch (err) {
+      return sendJson(res, 500, { ok: false, error: String(err && err.message ? err.message : err) });
+    }
+  }
+
   if (req.method === 'POST' && url.pathname === '/api/email') {
     try {
       const body = await readBody(req);
