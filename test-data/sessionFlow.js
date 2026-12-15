@@ -184,6 +184,7 @@ function loadSessionFlowConfig() {
     sessionId: env('SESSION_ID', env('SESSION_FLOW_SESSION_ID')),
     sessionTopic: env('SESSION_FLOW_TOPIC'),
     useCurrentDateTime,
+    endSession: env('SESSION_FLOW_END_SESSION', '0') === '1',
     sessionDay: useCurrentDateTime
       ? running.day
       : env('SESSION_FLOW_DAY', running.day),

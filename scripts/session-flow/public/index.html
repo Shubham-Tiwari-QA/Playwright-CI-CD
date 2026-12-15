@@ -358,6 +358,13 @@
             </div>
           </div>
           <div class="field">
+            <label>End session on Teacher Portal</label>
+            <select id="SESSION_FLOW_END_SESSION">
+              <option value="0">No — keep session active</option>
+              <option value="1">Yes — end session after meeting check</option>
+            </select>
+          </div>
+          <div class="field">
             <label>Batch name (optional)</label>
             <input id="SESSION_FLOW_BATCH_NAME" placeholder="Child automation" />
           </div>
@@ -484,6 +491,7 @@
       'SESSION_ID',
       'SESSION_FLOW_USE_NOW',
       'SESSION_FLOW_TIME_LABEL',
+      'SESSION_FLOW_END_SESSION',
       'SESSION_FLOW_TEACHER_PHONE',
       'SESSION_FLOW_LIVE_TEACHER_PHONE',
       'SESSION_FLOW_TEACHER_OTP',
