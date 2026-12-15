@@ -15,6 +15,21 @@ $LogDir = Join-Path $ProjectRoot 'logs\session-flow-button'
 $LogFile = Join-Path $LogDir 'watchdog.log'
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 
+# Only one watchdog may manage port 5058. Without this lock, launching the
+# desktop button twice creates competing watchdogs that stop each other's node
+# process while trying to free the same port.
+$LockPath = Join-Path $LogDir 'watchdog.lock'
+try {
+  $WatchdogLock = [System.IO.File]::Open(
+    $LockPath,
+    [System.IO.FileMode]::OpenOrCreate,
+    [System.IO.FileAccess]::ReadWrite,
+    [System.IO.FileShare]::None
+  )
+} catch {
+  exit 0
+}
+
 if (-not (Test-Path $ServerJs)) {
   throw "button-server.js not found: $ServerJs"
 }

@@ -100,6 +100,14 @@
       color: #fdba74;
       background: #431407;
     }
+    .env-banner a {
+      display: inline-block;
+      margin-left: 8px;
+      color: inherit;
+      font-weight: 700;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
     .locked {
       opacity: 0.75;
     }
@@ -202,6 +210,12 @@
       color: var(--muted);
       font-size: 0.78rem;
       line-height: 1.35;
+    }
+    .email-hint a {
+      color: #99f6e4;
+      font-weight: 700;
+      text-decoration: underline;
+      text-underline-offset: 2px;
     }
     .email-empty {
       color: #64748b;
@@ -331,9 +345,17 @@
           <div class="field">
             <label>Use today / now time</label>
             <select id="SESSION_FLOW_USE_NOW">
-              <option value="1">Yes</option>
-              <option value="0">No</option>
+              <option value="1">Yes ? previous 30-minute slot</option>
+              <option value="0">No ? use selected slot</option>
             </select>
+          </div>
+          <div class="field">
+            <label>Session time slot (same as Admin)</label>
+            <select id="SESSION_FLOW_TIME_LABEL" aria-label="Session time slot"></select>
+            <div class="email-hint">
+              Select a 30-minute slot before running. A selected slot overrides automatic time.
+              <a id="sessionTimeAdminLink" href="https://stagelearn.classmonitor.com/learn/admin/live_class/sessions" target="_blank" rel="noopener">Open Admin Sessions</a>
+            </div>
           </div>
           <div class="field">
             <label>Batch name (optional)</label>
@@ -461,6 +483,7 @@
       'BATCH_ID',
       'SESSION_ID',
       'SESSION_FLOW_USE_NOW',
+      'SESSION_FLOW_TIME_LABEL',
       'SESSION_FLOW_TEACHER_PHONE',
       'SESSION_FLOW_LIVE_TEACHER_PHONE',
       'SESSION_FLOW_TEACHER_OTP',
@@ -510,6 +533,7 @@
     const linkUrlInput = document.getElementById('linkUrlInput');
     const addLinkBtn = document.getElementById('addLinkBtn');
     const linkHidden = document.getElementById('SESSION_FLOW_EXTRA_LINKS');
+    const timeSlotSelect = document.getElementById('SESSION_FLOW_TIME_LABEL');
 
     let emailRecipients = [];
     /** @type {{label:string,url:string}[]} */
@@ -519,6 +543,25 @@
     const KEEP_LAST_KEY = 'sessionFlowKeepLastSaved';
     const lastSavedNote = document.getElementById('lastSavedNote');
     const keepLastSavedEl = document.getElementById('keepLastSaved');
+
+    function populateTimeSlots() {
+      timeSlotSelect.innerHTML = '<option value="">Select a time slot</option>';
+      for (let hour = 0; hour < 24; hour += 1) {
+        for (const minute of [0, 30]) {
+          const suffix = hour >= 12 ? 'pm' : 'am';
+          const displayHour = hour % 12 || 12;
+          const label = `${displayHour}:${String(minute).padStart(2, '0')} ${suffix}`;
+          const option = document.createElement('option');
+          option.value = label;
+          option.textContent = label.replace('am', 'AM').replace('pm', 'PM');
+          timeSlotSelect.appendChild(option);
+        }
+      }
+    }
+    populateTimeSlots();
+    timeSlotSelect.addEventListener('change', () => {
+      if (timeSlotSelect.value) document.getElementById('SESSION_FLOW_USE_NOW').value = '0';
+    });
 
     try {
       if (localStorage.getItem(KEEP_LAST_KEY) === '0') keepLastSavedEl.checked = false;
@@ -887,7 +930,11 @@
       document.getElementById('tabProd').classList.toggle('prod', t === 'prod');
 
       const banner = document.getElementById('envBanner');
+      const sessionTimeAdminLink = document.getElementById('sessionTimeAdminLink');
       banner.classList.toggle('prod', t === 'prod');
+      sessionTimeAdminLink.href = t === 'prod'
+        ? 'https://classmonitor.com/learn/admin/live_class/sessions'
+        : 'https://stagelearn.classmonitor.com/learn/admin/live_class/sessions';
       const livePhone =
         document.getElementById('SESSION_FLOW_LIVE_TEACHER_PHONE').value ||
         '8319779122';
@@ -896,6 +943,12 @@
         if (pageTitle) pageTitle.textContent = 'Live Session Flow';
         banner.textContent =
           'LIVE · classmonitor.com · ALWAYS Test Teacher only (' + livePhone + ')';
+        const adminLink = document.createElement('a');
+        adminLink.href = 'https://classmonitor.com/learn/admin/dashboard';
+        adminLink.target = '_blank';
+        adminLink.rel = 'noopener';
+        adminLink.textContent = 'Open Live Admin';
+        banner.append(' ', adminLink);
         const phoneEl = document.getElementById('SESSION_FLOW_TEACHER_PHONE');
         phoneEl.value = livePhone;
         phoneEl.readOnly = true;
@@ -916,6 +969,12 @@
       } else {
         if (pageTitle) pageTitle.textContent = 'Stagelearn Session Flow';
         banner.textContent = 'Stage · stagelearn.classmonitor.com · teacher phone editable';
+        const adminLink = document.createElement('a');
+        adminLink.href = 'https://stagelearn.classmonitor.com/learn/admin/dashboard';
+        adminLink.target = '_blank';
+        adminLink.rel = 'noopener';
+        adminLink.textContent = 'Open Stage Admin';
+        banner.append(' ', adminLink);
         const phoneEl = document.getElementById('SESSION_FLOW_TEACHER_PHONE');
         phoneEl.readOnly = false;
         phoneEl.classList.remove('locked');

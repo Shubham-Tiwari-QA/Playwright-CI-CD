@@ -314,57 +314,23 @@ class StagelearnAdminSessionPage {
   }
 
   async setSessionDateTime() {
-    const day = String(this.config.sessionDay || new Date().getDate());
-    const candidates = (
-      this.config.sessionTimeLabelCandidates || [this.config.sessionTimeLabel]
-    ).filter(Boolean);
-
     const dateTime = this.page.getByRole('textbox', { name: /Session Date Time/i }).first();
     await expect(dateTime, 'Session Date Time field missing').toBeVisible({ timeout: 20000 });
-    await dateTime.click();
-    await this.page.waitForTimeout(500);
-
-    // Ensure calendar is on the current month if "today" is selected by default.
-    const dayCell = this.page
-      .locator('.flatpickr-calendar.open .flatpickr-day:not(.prevMonthDay):not(.nextMonthDay), .datepicker-days td:not(.old):not(.new), .day:not(.old):not(.new)')
-      .filter({ hasText: new RegExp(`^${day}$`) })
-      .first()
-      .or(this.page.getByText(day, { exact: true }).first());
-
-    await expect(dayCell, `Day ${day} not visible in picker`).toBeVisible({ timeout: 10000 });
-    await dayCell.click();
-    await this.page.waitForTimeout(300);
-
-    let picked = '';
-    for (const label of candidates) {
-      const timeCell = this.page.getByText(label, { exact: true }).first();
-      if (await timeCell.isVisible().catch(() => false)) {
-        await timeCell.click();
-        picked = label;
-        break;
-      }
+    const target = new Date(this.config.sessionDateTime || Date.now() - 30 * 60 * 1000);
+    const value = [
+      target.getFullYear(),
+      String(target.getMonth() + 1).padStart(2, '0'),
+      String(target.getDate()).padStart(2, '0'),
+    ].join('-') + ` ${String(target.getHours()).padStart(2, '0')}:${String(target.getMinutes()).padStart(2, '0')}`;
+    await dateTime.fill(value);
+    await dateTime.evaluate((field) => {
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    if ((await dateTime.inputValue()) !== value) {
+      throw new Error(`Could not set session date/time to ${value}.`);
     }
-
-    if (!picked) {
-      // Last resort: first visible time-like option in an open picker
-      const anyTime = this.page
-        .locator('.flatpickr-time, .timepicker, .xdsoft_time, li, span, div')
-        .filter({ hasText: /\d{1,2}:\d{2}\s*[ap]m/i })
-        .first();
-      if (await anyTime.isVisible().catch(() => false)) {
-        picked = ((await anyTime.innerText()) || '').trim();
-        await anyTime.click();
-      }
-    }
-
-    if (!picked) {
-      throw new Error(
-        `Could not pick a running time. Tried: ${candidates.join(', ') || '(none)'}`
-      );
-    }
-
-    await this.page.waitForTimeout(500);
-    console.log(`Session datetime set to day ${day}, time ${picked} (today / running slot).`);
+    console.log(`Session datetime set directly to current time minus 30 minutes: ${value}.`);
   }
 
   async maybeUploadMasterImage() {
@@ -392,9 +358,34 @@ class StagelearnAdminSessionPage {
   }
 
   async updateSession() {
-    await this.page.getByRole('button', { name: /Update Session/i }).click();
-    await this.page.waitForLoadState('networkidle', { timeout: 60000 }).catch(() => {});
-    await this.page.waitForTimeout(1500);
+    const dateField = this.page.locator('#txtSessionDateTime');
+    const expected = await dateField.inputValue();
+    const id = this.resolvedSessionId || this.config.sessionId || '';
+    const updatePath = id
+      ? new RegExp(`/live_class/session/${id}$`)
+      : /\/live_class\/session\/\d+$/;
+
+    // The page's visual Update Session button is intercepted by legacy
+    // JavaScript in headed Chrome, so Playwright reports a click but no POST is
+    // sent. Submit the same valid form natively and require its POST response.
+    const responsePromise = this.page.waitForResponse(
+      (response) => response.request().method() === 'POST' && updatePath.test(response.url()),
+      { timeout: 30000 }
+    );
+    await dateField.evaluate((field) => {
+      HTMLFormElement.prototype.submit.call(field.closest('form'));
+    });
+    const response = await responsePromise;
+    if (!response.ok() && response.status() !== 302) {
+      throw new Error(`Session update failed with HTTP ${response.status()}.`);
+    }
+    await this.page.waitForLoadState('domcontentloaded', { timeout: 30000 }).catch(() => {});
+    await this.page.waitForTimeout(1000);
+    const saved = await this.page.locator('#txtSessionDateTime').inputValue();
+    if (saved !== expected) {
+      throw new Error(`Session update did not persist. Expected ${expected}, got ${saved}.`);
+    }
+    console.log(`Session update confirmed by Stagelearn: ${saved}.`);
   }
 
   sessionEditUrl(sessionId) {

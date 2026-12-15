@@ -324,6 +324,23 @@ test.describe(`${config.isProd ? 'Live' : 'Stagelearn'} session edit → attenda
     };
 
     try {
+      await test.step('Clean Stagelearn browser state', async () => {
+        // Each flow begins without old cookies, session storage, local storage,
+        // or Cache Storage. This is intentionally scoped to the temporary
+        // Playwright context, never the user's normal Chrome profile.
+        await page.context().clearCookies();
+        await page.goto(new URL(config.loginUrl).origin, { waitUntil: 'domcontentloaded' });
+        await page.evaluate(async () => {
+          localStorage.clear();
+          sessionStorage.clear();
+          if ('caches' in window) {
+            await Promise.all((await caches.keys()).map((key) => caches.delete(key)));
+          }
+        }).catch(() => {});
+        await page.context().clearCookies();
+        console.log('Cleared Stagelearn cookies and browser storage for this automation run.');
+      });
+
       await test.step('Admin: pick available batch and set session to today/now', async () => {
         const admin = new StagelearnAdminSessionPage(page, config);
         await admin.login();
@@ -337,9 +354,17 @@ test.describe(`${config.isProd ? 'Live' : 'Stagelearn'} session edit → attenda
         batchId = resolved.batchId || batchId;
         sessionId = resolved.sessionId || sessionId;
         batchName = resolved.batchName || batchName;
-        // Live / force-test: never switch away from Test Teacher phone.
-        if (!config.forceTestTeacher && resolved.teacherPhone) {
+        // Stage: always continue with the teacher assigned to the batch whose
+        // session was just updated. Never fall back to an unrelated configured
+        // teacher when the batch page does not expose an assigned phone.
+        if (!config.forceTestTeacher) {
+          if (!resolved.teacherPhone) {
+            throw new Error(
+              `Could not identify the assigned teacher for batch ${batchId || batchName || '(auto-selected)'}.`
+            );
+          }
           teacherPhone = resolved.teacherPhone;
+          console.log(`Using the batch-assigned teacher for the portal flow: ${teacherPhone}`);
         } else if (config.forceTestTeacher) {
           teacherPhone = config.teacherPhone;
           console.log(
