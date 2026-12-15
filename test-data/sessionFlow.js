@@ -36,18 +36,13 @@ function resolveAdminBase(target) {
 }
 
 /**
- * Round "now" down to a picker-friendly slot so the session is already running.
- * Prefers 30-min then 15-min labels like "12:00 pm".
+ * Use the previous 30-minute picker slot. Examples: 4:00 PM becomes 3:30 PM,
+ * and 3:30 PM becomes 3:00 PM. This matches the slots displayed by Stagelearn.
  */
 function resolveRunningDateTime(now = new Date()) {
-  const base = new Date(now);
-  base.setSeconds(0, 0);
-
-  const floorTo = (mins) => {
-    const d = new Date(base);
-    d.setMinutes(Math.floor(d.getMinutes() / mins) * mins);
-    return d;
-  };
+  const target = new Date(now);
+  target.setSeconds(0, 0);
+  target.setMinutes(Math.floor(target.getMinutes() / 30) * 30 - 30);
 
   const formatLabel = (d) => {
     let hours = d.getHours();
@@ -58,22 +53,25 @@ function resolveRunningDateTime(now = new Date()) {
     return `${hours}:${String(minutes).padStart(2, '0')} ${ampm}`;
   };
 
-  const slot30 = floorTo(30);
-  const slot15 = floorTo(15);
-  const labels = [];
-  for (const d of [slot30, slot15, base]) {
-    const label = formatLabel(d);
-    if (!labels.includes(label)) labels.push(label);
-    const upper = label.replace(' am', ' AM').replace(' pm', ' PM');
-    if (!labels.includes(upper)) labels.push(upper);
-  }
+  const label = formatLabel(target);
+  const labels = [label, label.replace(' am', ' AM').replace(' pm', ' PM')];
 
   return {
-    day: String(slot30.getDate()),
+    day: String(target.getDate()),
     timeLabel: labels[0],
     timeLabelCandidates: labels,
-    iso: slot30.toISOString(),
+    iso: target.toISOString(),
   };
+}
+
+function resolveSelectedTimeDateTime(label, now = new Date()) {
+  const match = String(label || '').trim().match(/^(\d{1,2}):(\d{2})\s*([ap]m)$/i);
+  if (!match) return null;
+  let hour = Number(match[1]) % 12;
+  if (match[3].toLowerCase() === 'pm') hour += 12;
+  const target = new Date(now);
+  target.setHours(hour, Number(match[2]), 0, 0);
+  return target;
 }
 
 function extractPhone(text) {
@@ -123,6 +121,10 @@ function loadSessionFlowConfig() {
   const autoPickBatch = env('SESSION_FLOW_AUTO_BATCH', '1') !== '0';
   const useCurrentDateTime = env('SESSION_FLOW_USE_NOW', '1') !== '0';
   const running = resolveRunningDateTime();
+  const selectedTimeLabel = env('SESSION_FLOW_TIME_LABEL', '');
+  const selectedDateTime = useCurrentDateTime
+    ? null
+    : resolveSelectedTimeDateTime(selectedTimeLabel);
 
   const stageTeacherPhone = env(
     'SESSION_FLOW_TEACHER_PHONE',
@@ -187,10 +189,11 @@ function loadSessionFlowConfig() {
       : env('SESSION_FLOW_DAY', running.day),
     sessionTimeLabel: useCurrentDateTime
       ? running.timeLabel
-      : env('SESSION_FLOW_TIME_LABEL', running.timeLabel),
+      : selectedTimeLabel || running.timeLabel,
     sessionTimeLabelCandidates: useCurrentDateTime
       ? running.timeLabelCandidates
       : [env('SESSION_FLOW_TIME_LABEL', running.timeLabel)].filter(Boolean),
+    sessionDateTime: (selectedDateTime || new Date(running.iso)).toISOString(),
     masterImage,
     teacherPhone,
     teacherOtp: env('SESSION_FLOW_TEACHER_OTP', env('TEACHER_OTP', '1111')),

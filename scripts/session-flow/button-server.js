@@ -55,6 +55,7 @@ const CONFIG_KEYS = [
   'SESSION_ID',
   'SESSION_FLOW_SESSION_ID',
   'SESSION_FLOW_USE_NOW',
+  'SESSION_FLOW_TIME_LABEL',
   'SESSION_FLOW_TEACHER_PHONE',
   'TEACHER_PHONE',
   'SESSION_FLOW_LIVE_TEACHER_PHONE',
@@ -92,6 +93,7 @@ const DEFAULTS = {
     'https://stagelearn.classmonitor.com/learn/admin/live_class/batches',
   SESSION_FLOW_AUTO_BATCH: '1',
   SESSION_FLOW_USE_NOW: '1',
+  SESSION_FLOW_TIME_LABEL: '',
   SESSION_FLOW_TEACHER_PHONE: '8817001132',
   TEACHER_PHONE: '8817001132',
   SESSION_FLOW_LIVE_TEACHER_PHONE: '8319779122',
@@ -322,14 +324,27 @@ function runSpawnOnce(command, args, envExtra, useShell) {
       resolve(result);
     };
 
-    const child = spawn(command, args, {
-      cwd: root,
-      env: childEnv(envExtra),
-      shell: !!useShell,
-      windowsHide: true,
-      detached: false,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    let child;
+    try {
+      child = spawn(command, args, {
+        cwd: root,
+        env: childEnv(envExtra),
+        shell: !!useShell,
+        windowsHide: true,
+        detached: false,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    } catch (err) {
+      // On Windows, a direct process launch can be rejected by endpoint policy.
+      // Return a normal spawn result so runCommand can retry through cmd.exe.
+      finish({
+        code: 1,
+        stdout: '',
+        stderr: String(err && err.message ? err.message : err),
+        spawnError: true,
+      });
+      return;
+    }
 
     let stdout = '';
     let stderr = '';
@@ -496,6 +511,7 @@ async function runSessionFlow(form = {}) {
     FLOW_FORCE_TEST_TEACHER: target === 'prod' ? '1' : '0',
     SESSION_FLOW_AUTO_BATCH: cfg.SESSION_FLOW_AUTO_BATCH || '1',
     SESSION_FLOW_USE_NOW: cfg.SESSION_FLOW_USE_NOW || '1',
+    SESSION_FLOW_TIME_LABEL: cfg.SESSION_FLOW_TIME_LABEL || '',
     SESSION_FLOW_BATCH_NAME: cfg.SESSION_FLOW_BATCH_NAME || '',
     SESSION_FLOW_BATCH_ID: cfg.SESSION_FLOW_BATCH_ID || cfg.BATCH_ID || '',
     BATCH_ID: cfg.BATCH_ID || cfg.SESSION_FLOW_BATCH_ID || '',
