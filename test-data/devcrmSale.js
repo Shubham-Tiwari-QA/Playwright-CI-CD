@@ -26,6 +26,20 @@ function loadDevCrmSaleConfig() {
     // Lead to open before Call Lead / Sale
     leadPhone: env('DEVCRM_LEAD_PHONE'),
     leadSearch: env('DEVCRM_LEAD_SEARCH', env('DEVCRM_LEAD_PHONE')),
+    // Search phone across every lead tab until found (comma-separated paths).
+    leadSearchTabs: env(
+      'DEVCRM_LEAD_SEARCH_TABS',
+      [
+        '/admin/lead?show=20',
+        '/admin/lead/leadbank?show=20',
+        '/admin/lead/assigned?show=20',
+        '/admin/lead/followup?show=20',
+        '/admin/lead/leadVisits?visit=true&show=20',
+        '/admin/lead/callhistory',
+        '/admin/lead/distribution?assigntype=fresh',
+        '/admin/lead/distribution?assigntype=repeat',
+      ].join(',')
+    ),
     // call_lead (codegen) | create_order
     entryMode: env('DEVCRM_ENTRY_MODE', 'call_lead'),
     callStatus: env('DEVCRM_CALL_STATUS', 'Sale'),

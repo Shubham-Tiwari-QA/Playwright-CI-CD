@@ -23,18 +23,26 @@
     }
     * { box-sizing: border-box; }
     body {
-      margin: 0; min-height: 100vh; display: grid; place-items: center;
+      margin: 0; min-height: 100vh; display: grid; place-items: start center;
+      padding: 20px 12px 28px;
       font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
       background:
         radial-gradient(1200px 500px at 10% -10%, rgba(29,78,216,.22), transparent 55%),
         radial-gradient(900px 400px at 100% 0%, rgba(180,83,9,.14), transparent 50%),
         var(--bg);
       color: var(--text);
+      overflow-y: auto;
     }
     .card {
       width: min(560px, 94vw); background: var(--panel); border: 1px solid var(--line);
-      border-radius: 20px; padding: 28px 24px 22px;
+      border-radius: 20px; padding: 22px 20px 18px;
       box-shadow: 0 24px 60px rgba(0,0,0,.4);
+      margin: 0 auto;
+    }
+    .run-sticky {
+      position: sticky; bottom: 0; z-index: 5;
+      margin: 8px -4px 0; padding: 10px 4px 4px;
+      background: linear-gradient(180deg, transparent, var(--panel) 28%);
     }
     .brand {
       display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -215,7 +223,9 @@
       <option value="withkit">With kit only</option>
     </select>
 
-    <button id="runBtn" type="button">Run selected workflow</button>
+    <div class="run-sticky">
+      <button id="runBtn" type="button">Run selected workflow</button>
+    </div>
     <div id="status">Ready. Select an environment and steps, then run.</div>
     <div class="links" id="links"></div>
     <div class="footer">ClassMonitor QA Automation · Local control panel</div>
@@ -274,9 +284,30 @@
       document.getElementById('links').innerHTML = paths
         .map((p) => {
           const label = p.split('/').filter(Boolean).slice(-1)[0] || p;
-          return '<a href="' + cfg.base + p + '" target="_blank" rel="noopener">' + label + '</a>';
+          const href = cfg.base + p;
+          return '<a href="' + href + '" target="_blank" rel="noopener noreferrer" data-open="' + href + '">' + label + '</a>';
         })
         .join('');
+      document.querySelectorAll('#links a[data-open]').forEach((a) => {
+        a.addEventListener('click', async (ev) => {
+          ev.preventDefault();
+          const url = a.getAttribute('data-open');
+          try {
+            const res = await fetch('/api/open-url', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ url }),
+            });
+            const data = await res.json();
+            if (!res.ok || !data.ok) throw new Error(data.error || 'open failed');
+            setStatus('Opened in desktop Chrome:\n' + url, 'ok');
+          } catch (e) {
+            // fallback
+            const w = window.open(url, '_blank', 'noopener,noreferrer');
+            if (!w) window.location.href = url;
+          }
+        });
+      });
     }
 
     function applyTarget(next) {

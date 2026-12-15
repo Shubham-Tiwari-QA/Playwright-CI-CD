@@ -56,8 +56,9 @@ while ($true) {
   try {
     $out = Join-Path $LogDir 'server.out.log'
     $err = Join-Path $LogDir 'server.err.log'
+    # Minimized (not Hidden) so headed Playwright Chrome reliably shows on desktop
     $proc = Start-Process -FilePath $Node -ArgumentList @($ServerJs) -WorkingDirectory $ProjectRoot `
-      -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError $err -PassThru -ErrorAction Stop
+      -WindowStyle Minimized -RedirectStandardOutput $out -RedirectStandardError $err -PassThru -ErrorAction Stop
     Write-Log "Started button PID $($proc.Id)"
   } catch {
     Write-Log ("Start failed: " + $_.Exception.Message)

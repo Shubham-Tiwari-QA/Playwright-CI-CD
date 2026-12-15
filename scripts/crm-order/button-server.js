@@ -40,6 +40,7 @@ const CONFIG_KEYS = [
   'DEVCRM_BROWSER_CHANNEL',
   'DEVCRM_LEAD_PHONE',
   'DEVCRM_LEAD_SEARCH',
+  'DEVCRM_LEAD_SEARCH_TABS',
   'DEVCRM_ENTRY_MODE',
   'DEVCRM_CALL_STATUS',
   'DEVCRM_CREATE_ORDER_BUTTON',
@@ -84,6 +85,8 @@ const DEFAULTS = {
   DEVCRM_BROWSER_CHANNEL: 'chrome',
   DEVCRM_LEAD_PHONE: '',
   DEVCRM_LEAD_SEARCH: '',
+  DEVCRM_LEAD_SEARCH_TABS:
+    '/admin/lead?show=20,/admin/lead/leadbank?show=20,/admin/lead/assigned?show=20,/admin/lead/followup?show=20,/admin/lead/leadVisits?visit=true&show=20,/admin/lead/callhistory,/admin/lead/distribution?assigntype=fresh,/admin/lead/distribution?assigntype=repeat',
   DEVCRM_ENTRY_MODE: 'call_lead',
   DEVCRM_CALL_STATUS: 'Sale',
   DEVCRM_CREATE_ORDER_BUTTON: 'Create Order',

@@ -113,6 +113,68 @@ function pushLog(line) {
   if (job.logs.length > 300) job.logs = job.logs.slice(-250);
 }
 
+/** Windows desktop pe browser kholo. EPERM-safe: write .url + explorer.exe */
+function openDesktopUrl(rawUrl) {
+  const { execFile, exec } = require('child_process');
+  const os = require('os');
+  const u = String(rawUrl || '').trim();
+  if (!/^https?:\/\/[^\s]+$/i.test(u)) {
+    return { ok: false, error: 'Invalid URL' };
+  }
+  const safe = u.replace(/"/g, '');
+  const errors = [];
+
+  // 1) Internet shortcut + explorer (works when cmd spawn is EPERM)
+  try {
+    const urlFile = path.join(os.tmpdir(), 'classmonitor-user-pref-open.url');
+    fs.writeFileSync(urlFile, `[InternetShortcut]\r\nURL=${safe}\r\n`, 'utf8');
+    execFile(
+      'explorer.exe',
+      [urlFile],
+      { windowsHide: true },
+      (err) => {
+        if (err) console.warn('[user-pref-button] explorer url:', err.message || err);
+      }
+    );
+    return { ok: true, url: safe, via: 'explorer-url' };
+  } catch (err) {
+    errors.push('explorer:' + (err && err.message ? err.message : err));
+  }
+
+  // 2) Fallback: start / chrome
+  try {
+    const chrome =
+      process.env.CHROME_PATH ||
+      'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+    const openCmd = fs.existsSync(chrome)
+      ? `start "" "${chrome}" "--new-window" "${safe}"`
+      : `start "" "${safe}"`;
+    exec(openCmd, { windowsHide: true }, () => {});
+    return { ok: true, url: safe, via: 'start' };
+  } catch (err) {
+    errors.push('start:' + (err && err.message ? err.message : err));
+  }
+
+  return { ok: false, error: errors.join(' | ') || 'open failed' };
+}
+
+function firstStepUrl(target, stepsRaw) {
+  const base =
+    resolveTarget(target) === 'prod'
+      ? 'https://classmonitor.com'
+      : 'https://stagelearn.classmonitor.com';
+  const list = String(stepsRaw || 'all')
+    .toLowerCase()
+    .split(/[,+\s|]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const first = list[0] || 'preference';
+  if (first === 'demo') return `${base}/demo`;
+  if (first === 'assign') return `${base}/learn/admin/live_class/demos?status=pending`;
+  if (first === 'complete') return `${base}/teacher/mydemos`;
+  return `${base}/user-preference/one`;
+}
+
 function sendJson(res, status, body) {
   const payload = JSON.stringify(body);
   res.writeHead(status, {
@@ -159,8 +221,14 @@ function runPlaywright(envExtra) {
 
     const child = spawn(cmd, finalArgs, {
       cwd: root,
-      env: flowEnv(envExtra),
-      windowsHide: true,
+      env: {
+        ...flowEnv(envExtra),
+        // Force headed UI even if parent was started Hidden
+        HEADED: '1',
+        PLAYWRIGHT_HEADED: '1',
+      },
+      windowsHide: false,
+      detached: false,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let stdout = '';
@@ -292,6 +360,12 @@ function startJob(body = {}) {
   } else if (autoMail && !mailTo) {
     pushLog('Auto mail ON but recipients empty — mail skip hogi');
   }
+
+  // Click pe turant desktop Chrome kholo (visible proof + popup block bypass)
+  const previewUrl = firstStepUrl(target, steps);
+  const opened = openDesktopUrl(previewUrl);
+  if (opened.ok) pushLog('Opened desktop browser → ' + previewUrl);
+  else pushLog('Desktop browser open failed: ' + (opened.error || 'unknown'));
 
   setImmediate(async () => {
     try {
@@ -444,6 +518,22 @@ const server = http.createServer((req, res) => {
     job.startedAt = null;
     job.finishedAt = null;
     return sendJson(res, 200, { ok: true, cleared: true, running: false });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/open-url') {
+    let raw = '';
+    req.on('data', (c) => (raw += c));
+    req.on('end', () => {
+      let body = {};
+      try {
+        body = raw ? JSON.parse(raw) : {};
+      } catch (_) {
+        return sendJson(res, 400, { ok: false, error: 'Invalid JSON' });
+      }
+      const opened = openDesktopUrl(body.url);
+      return sendJson(res, opened.ok ? 200 : 400, opened);
+    });
+    return;
   }
 
   if (req.method === 'POST' && url.pathname === '/api/run') {

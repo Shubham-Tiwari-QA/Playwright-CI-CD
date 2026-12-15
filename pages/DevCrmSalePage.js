@@ -23,6 +23,33 @@ class DevCrmSalePage {
     await expect(this.page).toHaveURL(/\/admin\//, { timeout: 45000 });
   }
 
+  leadSearchTabPaths() {
+    const raw = String(this.config.leadSearchTabs || '').trim();
+    const fromEnv = raw
+      ? raw.split(',').map((p) => p.trim()).filter(Boolean)
+      : [];
+    const defaults = [
+      this.config.leadsPath || '/admin/lead',
+      '/admin/lead?show=20',
+      '/admin/lead/leadbank?show=20',
+      '/admin/lead/assigned?show=20',
+      '/admin/lead/followup?show=20',
+      '/admin/lead/leadVisits?visit=true&show=20',
+      '/admin/lead/callhistory',
+      '/admin/lead/distribution?assigntype=fresh',
+      '/admin/lead/distribution?assigntype=repeat',
+    ];
+    const seen = new Set();
+    const paths = [];
+    for (const p of [...fromEnv, ...defaults]) {
+      const key = p.replace(/\/$/, '') || '/admin/lead';
+      if (seen.has(key)) continue;
+      seen.add(key);
+      paths.push(key.startsWith('/') ? key : `/${key}`);
+    }
+    return paths;
+  }
+
   async openMyLeads() {
     await this.page.goto(`${this.config.baseUrl}${this.config.leadsPath}`, {
       waitUntil: 'domcontentloaded',
@@ -32,30 +59,69 @@ class DevCrmSalePage {
     });
   }
 
+  async gotoLeadTab(tabPath) {
+    const url = `${this.config.baseUrl}${tabPath}`;
+    await this.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await this.page.waitForTimeout(800);
+  }
+
+  searchBox() {
+    return this.page
+      .getByPlaceholder(/Search name or phone/i)
+      .or(this.page.getByRole('textbox', { name: /Search name or phone/i }))
+      .or(this.page.locator('#search:visible'))
+      .first();
+  }
+
+  async searchPhoneOnCurrentTab(digits, queries) {
+    const search = this.searchBox();
+    if (!(await search.isVisible().catch(() => false))) {
+      return null;
+    }
+
+    for (const q of queries) {
+      await search.fill('');
+      await search.fill(q);
+      await search.press('Enter');
+      await this.page.waitForTimeout(1800);
+      await this.waitForLivewireIdle().catch(() => {});
+
+      const row = this.page
+        .locator('table tbody tr')
+        .filter({ hasText: new RegExp(digits) })
+        .first();
+      if (!(await row.isVisible().catch(() => false))) continue;
+
+      const phoneCell = row
+        .locator('td, a, button')
+        .filter({ hasText: new RegExp(digits) })
+        .first();
+      if (await phoneCell.isVisible().catch(() => false)) {
+        return phoneCell;
+      }
+    }
+    return null;
+  }
+
   async openLeadByPhone(phone) {
-    await this.openMyLeads();
     const query = phone || this.config.leadSearch || this.config.leadPhone;
     const digits = String(query).replace(/\D/g, '').slice(-10);
     if (!digits || digits.length < 10) {
       throw new Error(`Invalid DEVCRM_LEAD_PHONE in .env: "${query}"`);
     }
 
-    const search = this.page.getByPlaceholder(/Search name or phone/i);
-    const queries = [digits, `91${digits}`, String(query).replace(/\D/g, '')];
-
+    const queries = [...new Set([digits, `91${digits}`, String(query).replace(/\D/g, '')])];
+    const tabs = this.leadSearchTabPaths();
+    const tried = [];
     let phoneCell = null;
-    for (const q of queries) {
-      await search.fill('');
-      await search.fill(q);
-      await search.press('Enter');
-      await this.page.waitForTimeout(2000);
+    let foundTab = '';
 
-      const row = this.page.locator('table tbody tr').filter({ hasText: new RegExp(digits) }).first();
-      if (await row.isVisible().catch(() => false)) {
-        phoneCell = row
-          .locator('td, a, button')
-          .filter({ hasText: new RegExp(digits) })
-          .first();
+    for (const tabPath of tabs) {
+      tried.push(tabPath);
+      await this.gotoLeadTab(tabPath);
+      phoneCell = await this.searchPhoneOnCurrentTab(digits, queries);
+      if (phoneCell) {
+        foundTab = tabPath;
         break;
       }
     }
@@ -63,16 +129,22 @@ class DevCrmSalePage {
     // Never fall back to another lead — wrong phone breaks Stagelearn Create Order.
     await expect(
       phoneCell,
-      `Lead not found in CRM for .env phone ${digits}. Put a real My Leads number in DEVCRM_LEAD_PHONE.`
-    ).toBeVisible({ timeout: 15000 });
+      `Lead not found for phone ${digits} in any CRM tab. Tried: ${tried.join(' | ')}`
+    ).toBeVisible({ timeout: 5000 });
 
     await phoneCell.click();
     await this.page.waitForTimeout(1000);
 
     // Guard: lead detail must still show the same phone.
-    const detailHasPhone = await this.page.getByText(new RegExp(digits)).first().isVisible().catch(() => false);
+    const detailHasPhone = await this.page
+      .getByText(new RegExp(digits))
+      .first()
+      .isVisible()
+      .catch(() => false);
     if (!detailHasPhone) {
-      throw new Error(`Opened lead does not show phone ${digits} — aborting to avoid wrong sale`);
+      throw new Error(
+        `Opened lead from ${foundTab} does not show phone ${digits} — aborting to avoid wrong sale`
+      );
     }
   }
 
