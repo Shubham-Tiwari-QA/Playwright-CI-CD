@@ -785,9 +785,35 @@ const server = http.createServer(async (req, res) => {
         LIVE_HTTP_PASSWORD: cfg.LIVE_HTTP_PASSWORD || '',
       });
       const ok = result.code === 0;
-      return sendJson(res, ok ? 200 : 500, {
-        ok,
-        error: ok ? null : String(result.stderr || result.stdout || 'Could not end session.').slice(-600),
+      if (!ok) {
+        return sendJson(res, 500, {
+          ok: false,
+          emailSent: false,
+          error: String(result.stderr || result.stdout || 'Could not end session.').slice(-600),
+        });
+      }
+      writeSummary({ total: 1, passed: 1, failed: 0, skipped: 0 }, {
+        batchId,
+        sessionId,
+        teacherPhone,
+        target,
+      });
+      pushLog(`Session ended ? sending status email ? batch ${batchId} ? session ${sessionId}`);
+      const mail = await runCommand(nodeBin(), [path.join(root, 'scripts', 'session-flow', 'send-report-email.js')], {
+        SESSION_FLOW_EMAIL_TO: cfg.SESSION_FLOW_EMAIL_TO || cfg.EMAIL_TO,
+        EMAIL_TO: cfg.EMAIL_TO || cfg.SESSION_FLOW_EMAIL_TO,
+        SESSION_FLOW_STATUS: 'SUCCESS',
+        BUILD_NUMBER: 'local-end-session',
+        BUILD_URL: `http://127.0.0.1:${PORT}/`,
+        SMTP_TLS_REJECT_UNAUTHORIZED: 'false',
+        NODE_OPTIONS: [process.env.NODE_OPTIONS, '--use-system-ca'].filter(Boolean).join(' '),
+      });
+      const emailSent = mail.code === 0;
+      pushLog(emailSent ? 'End-session email: sent' : 'End-session email: failed');
+      return sendJson(res, emailSent ? 200 : 500, {
+        ok: emailSent,
+        emailSent,
+        error: emailSent ? null : String(mail.stderr || mail.stdout || 'End-session email failed.').slice(-600),
       });
     } catch (err) {
       return sendJson(res, 500, { ok: false, error: String(err && err.message ? err.message : err) });

@@ -1176,7 +1176,8 @@
         statusEl.textContent = data.ok ? `Session ${sessionId} ended successfully.` : (data.error || 'Could not end session.');
         if (data.ok) {
           endSessionResult.textContent = `Completed: Batch ${batchId} ? Session ${sessionId} marked ended on Teacher Portal.`;
-          endSelectedSessionBtn.textContent = `Completed ? Session ${sessionId} Ended`;
+          endSessionResult.textContent += ' Email report sent.';
+          endSelectedSessionBtn.textContent = `Completed — Session ${sessionId} Ended + Email Sent`;
         } else {
           endSessionResult.textContent = `Not completed: Batch ${batchId} ? Session ${sessionId} ? ${data.error || 'Review the message above.'}`;
         }
