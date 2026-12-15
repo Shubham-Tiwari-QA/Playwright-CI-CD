@@ -99,8 +99,8 @@ class CreateBatchPage {
   async lookupSubscription(options = {}) {
     const timeoutMs = Number(options.timeoutMs || 12000);
     const phone = this.config.phone10;
-    await this.searchSubscriptionsByPhone(phone);
     try {
+      await this.searchSubscriptionsByPhone(phone);
       const row = await this.findSubscriptionRow({ timeoutMs });
       const create = row.getByRole('link', { name: /Create Batch/i });
       const existingBatch = row

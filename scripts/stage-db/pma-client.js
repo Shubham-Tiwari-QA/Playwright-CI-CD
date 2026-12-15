@@ -186,6 +186,10 @@ async function query(sql) {
   body.set('sql_query', sql);
   body.set('ajax_request', 'true');
   body.set('ajax_page_request', 'true');
+  // Avoid phpMyAdmin default 25-row browse cap for SELECT results.
+  body.set('session_max_rows', '500');
+  body.set('max_rows', '500');
+  body.set('pos', '0');
   if (token) body.set('token', token);
 
   const res = await fetch(
@@ -262,18 +266,39 @@ function extractRowsFromPmaHtml(html) {
         .trim()
     );
     if (!tds.length) continue;
+    // phpMyAdmin often prefixes Edit/Copy/Delete action cells — align to data columns.
+    const actionish = (v) =>
+      /^(Edit|Copy|Delete|Show|Browse)$/i.test(String(v || '').trim()) ||
+      /^DELETE FROM\b/i.test(String(v || '').trim());
+    let values = tds;
+    if (columns.length && values.length > columns.length) {
+      const start = values.length - columns.length;
+      const aligned = values.slice(start);
+      const leading = values.slice(0, start);
+      if (leading.every(actionish) || leading.some(actionish)) {
+        values = aligned;
+      }
+    }
+    // Drop pure action rows
+    if (values.every(actionish)) continue;
+
     if (!columns.length) {
-      columns = tds.map((_, i) => `col${i + 1}`);
+      columns = values.map((_, i) => `col${i + 1}`);
       rows.push(
-        Object.fromEntries(tds.map((v, i) => [columns[i], v]))
+        Object.fromEntries(values.map((v, i) => [columns[i], v]))
       );
       columns = [];
       continue;
     }
     const row = {};
     columns.forEach((c, i) => {
-      row[c] = tds[i] ?? null;
+      row[c] = values[i] ?? null;
     });
+    // Skip rows where primary-looking fields are still action labels
+    const vals = Object.values(row);
+    if (vals.some((v) => actionish(v) && vals.filter((x) => actionish(x)).length >= 2)) {
+      continue;
+    }
     rows.push(row);
   }
   return rows;

@@ -31,6 +31,13 @@
       padding: 24px 16px 40px;
     }
     .wrap { width: min(860px, 100%); margin: 0 auto; }
+    main.card > h1, main.card > .sub, main.card > .flow { display: none; }
+    .hero { text-align: left; margin-bottom: 24px; }
+    .hero-eyebrow { color: #93c5fd; font-size: .78rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+    .hero h1 { margin: 6px 0 8px; text-align: left; font-size: 1.65rem; }
+    .hero p { margin: 0; color: var(--muted); line-height: 1.55; }
+    .workflow-note { margin-top: 16px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .workflow-note div { background: #0f1a2c; border: 1px solid var(--line); border-radius: 10px; padding: 10px; font-size: .8rem; color: #cbd5e1; }
     .card {
       background: color-mix(in srgb, var(--card) 94%, black);
       border: 1px solid var(--line);
@@ -215,6 +222,16 @@
 <body>
   <div class="wrap">
     <main class="card">
+      <header class="hero">
+        <div class="hero-eyebrow">ClassMonitor Operations</div>
+        <h1>Order Processing Console</h1>
+        <p>Review customer information, create a Stagelearn order, and send a clear completion report to the team.</p>
+        <div class="workflow-note">
+          <div><strong>1. Review</strong><br>Confirm lead and customer details.</div>
+          <div><strong>2. Create</strong><br>Validate products and delivery details.</div>
+          <div><strong>3. Confirm</strong><br>Run the workflow and receive a report.</div>
+        </div>
+      </header>
       <h1>CRM → Stagelearn Order</h1>
       <p class="sub">
         Jab chaho chalao — schedule force nahi. <strong>Run Full Flow</strong> = CRM→Stagelearn + report mail.
@@ -230,19 +247,23 @@
 
       <form id="cfgForm">
         <details class="section" open>
-          <summary>Lead phone</summary>
+          <summary>Customer and CRM Lead</summary>
           <div class="fields">
             <div class="field full">
-              <label for="DEVCRM_LEAD_PHONE">CRM lead phone (My Leads)</label>
+              <label for="DEVCRM_LEAD_PHONE">Customer phone number</label>
               <input id="DEVCRM_LEAD_PHONE" name="DEVCRM_LEAD_PHONE" placeholder="9185xxxxxxxx" />
             </div>
             <div class="field">
-              <label for="DEVCRM_LEAD_SEARCH">Lead search (optional)</label>
+              <label for="DEVCRM_LEAD_SEARCH">Customer name / lead search (optional)</label>
               <input id="DEVCRM_LEAD_SEARCH" name="DEVCRM_LEAD_SEARCH" />
             </div>
             <div class="field">
-              <label for="STAGELEARN_ORDER_PHONE">Stagelearn order phone</label>
+              <label for="STAGELEARN_ORDER_PHONE">Order contact number</label>
               <input id="STAGELEARN_ORDER_PHONE" name="STAGELEARN_ORDER_PHONE" />
+            </div>
+            <div class="field full">
+              <label for="DEVCRM_LEAD_SEARCH_TABS">Search tabs (har tab me number dhundhega)</label>
+              <input id="DEVCRM_LEAD_SEARCH_TABS" name="DEVCRM_LEAD_SEARCH_TABS" placeholder="/admin/lead?show=20,/admin/lead/leadbank?show=20,..." />
             </div>
             <div class="field full">
               <label class="check">
@@ -254,7 +275,7 @@
         </details>
 
         <details class="section" open>
-          <summary>Packages (saari list CRM se)</summary>
+          <summary>Products and Package Selection</summary>
           <div class="fields">
             <div class="field full">
               <label for="pkg1Select">Package 1 (list)</label>
@@ -299,13 +320,13 @@
               <input id="DEVCRM_PKG2_PRICE" name="DEVCRM_PKG2_PRICE" />
             </div>
             <div class="field full" style="align-self:end;">
-              <button id="refreshPkgsBtn" type="button" class="mini">Refresh packages from CRM</button>
+              <button id="refreshPkgsBtn" type="button" class="mini">Refresh Available Products</button>
             </div>
           </div>
         </details>
 
         <details class="section" open>
-          <summary>Child / Parent</summary>
+          <summary>Customer Profile</summary>
           <div class="fields">
             <div class="field">
               <label for="DEVCRM_CHILD_NAME">Child name</label>
@@ -323,7 +344,7 @@
         </details>
 
         <details class="section" open>
-          <summary>Shipping (sab editable)</summary>
+          <summary>Delivery Address</summary>
           <div class="fields">
             <div class="field">
               <label for="DEVCRM_SHIP_NAME">Ship name</label>
@@ -450,18 +471,18 @@
         </details>
 
         <div class="actions">
-          <button id="saveBtn" type="button">Save to .env</button>
-          <button id="mailBtn" type="button">Send Mail Only</button>
-          <button id="runBtn" type="button">Run Full Flow</button>
+          <button id="saveBtn" type="button">Save Configuration</button>
+          <button id="mailBtn" type="button">Email Latest Report</button>
+          <button id="runBtn" type="button">Run Order Workflow</button>
         </div>
         <div style="margin-top:10px;display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-          <button id="unlockBtn" type="button" class="mini">Unlock if stuck</button>
-          <button id="healthBtn" type="button" class="mini">Check server</button>
+          <button id="unlockBtn" type="button" class="mini">Reset Stuck Workflow</button>
+          <button id="healthBtn" type="button" class="mini">Check Service Status</button>
         </div>
       </form>
 
       <div id="status" class="status idle">
-        <div class="label">Status</div>
+        <div class="label">Workflow Status</div>
         <div class="value" id="statusText">Loading…</div>
       </div>
       <div id="log" class="log">Waiting…</div>
@@ -473,7 +494,7 @@
     const KEYS = [
       'DEVCRM_BASE_URL', 'DEVCRM_LOGIN_PATH', 'DEVCRM_LEADS_PATH',
       'DEVCRM_LOGIN_EMAIL', 'DEVCRM_LOGIN_PASSWORD', 'DEVCRM_BROWSER_CHANNEL',
-      'DEVCRM_LEAD_PHONE', 'DEVCRM_LEAD_SEARCH', 'DEVCRM_ENTRY_MODE',
+      'DEVCRM_LEAD_PHONE', 'DEVCRM_LEAD_SEARCH', 'DEVCRM_LEAD_SEARCH_TABS', 'DEVCRM_ENTRY_MODE',
       'DEVCRM_CALL_STATUS', 'DEVCRM_CREATE_ORDER_BUTTON',
       'DEVCRM_PKG1_VALUE', 'DEVCRM_PKG1_QTY', 'DEVCRM_PKG1_PRICE',
       'DEVCRM_PKG2_VALUE', 'DEVCRM_PKG2_TRACK_VALUE', 'DEVCRM_PKG2_QTY', 'DEVCRM_PKG2_PRICE',
@@ -778,7 +799,7 @@
       const data = await res.json();
       fillForm(data);
       await loadPackages(data);
-      setStatus('idle', 'Ready. Package choose karke Run Full Flow dabao.');
+      setStatus('idle', 'Ready. Review the order details, then select Run Order Workflow.');
     }
 
     saveBtn.addEventListener('click', async () => {
@@ -792,7 +813,7 @@
         });
         const data = await res.json();
         if (!res.ok || !data.ok) throw new Error(data.error || 'Save failed');
-        setStatus('ok', 'Saved to .env');
+        setStatus('ok', 'Configuration saved successfully.');
         appendLog('Saved config at ' + new Date().toLocaleString());
       } catch (err) {
         setStatus('bad', String(err && err.message ? err.message : err));
@@ -806,7 +827,7 @@
         await fetch('/api/reset', { method: 'POST' });
         stopPoll();
         setControlsBusy(false);
-        setStatus('idle', 'Unlocked. Ab Run Full Flow dabao.');
+        setStatus('idle', 'Workflow reset. You may run the order workflow again.');
         appendLog('Unlocked at ' + new Date().toLocaleString());
       } catch (err) {
         setStatus('bad', String(err && err.message ? err.message : err));
@@ -824,16 +845,16 @@
             : 'Server unhealthy'
         );
       } catch (err) {
-        setStatus('bad', 'Server down — Start-CRM-Order-Button.bat chalao');
+        setStatus('bad', 'Service is unavailable. Please start the CRM Order Button service.');
       }
     });
 
     mailBtn.addEventListener('click', () => {
-      startApiJob('/api/mail', 'Sending mail only…');
+      startApiJob('/api/mail', 'Sending the latest report…');
     });
 
     btn.addEventListener('click', () => {
-      startApiJob('/api/run', 'Starting full flow…');
+      startApiJob('/api/run', 'Starting the order workflow…');
     });
 
     loadConfig()
@@ -841,9 +862,9 @@
         try {
           const still = await pollStatusOnce();
           if (still) startPoll();
-          else if (!uiBusy) setStatus('idle', 'Ready. Refresh packages → choose → Run Full Flow.');
+          else if (!uiBusy) setStatus('idle', 'Ready. Refresh products, review the order, then run the workflow.');
         } catch (_) {
-          setStatus('bad', 'Server not reachable — bat file se start karo');
+          setStatus('bad', 'Service is unavailable. Please start the CRM Order Button service.');
         }
       })
       .catch((err) => setStatus('bad', String(err)));

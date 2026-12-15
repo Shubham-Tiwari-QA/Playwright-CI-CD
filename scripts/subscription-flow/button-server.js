@@ -106,6 +106,7 @@ const DEFAULTS = {
   BUY_OFFLINE_STUDENT_NAME: 'Child automation',
   BUY_OFFLINE_STUDENT_CLASS: 'Class 1',
   // All = kits + live + addons (Live Classes tab pe kit nahi milte)
+  // Always All — Live Classes tab pe kits / kuch packages miss ho jaate hain
   BUY_OFFLINE_PACKAGE_FILTER: 'All',
   BUY_OFFLINE_AMOUNT: '100',
   BUY_OFFLINE_AGENT_VALUE: '521',
@@ -319,6 +320,12 @@ function sanitizeOverrides(input = {}) {
   return out;
 }
 
+const SECRET_ENV_KEYS = new Set([
+  'STAGELEARN_ADMIN_PASSWORD',
+  'LIVE_ADMIN_PASSWORD',
+  'LIVE_HTTP_PASSWORD',
+]);
+
 function upsertEnvKeys(updates) {
   let text = fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf8') : '';
   if (text && !text.endsWith('\n')) text += '\n';
@@ -327,6 +334,10 @@ function upsertEnvKeys(updates) {
     // Keep stage URL keys in .env stable; target switch is FLOW_TARGET only.
     if (DERIVED_URL_KEYS.has(key)) {
       process.env[key] = value;
+      continue;
+    }
+    // Never blank secrets from empty password inputs (browser often clears them).
+    if (SECRET_ENV_KEYS.has(key) && !String(value || '').trim()) {
       continue;
     }
     const line = `${key}=${value}`;
@@ -348,7 +359,14 @@ function upsertEnvKeys(updates) {
  */
 function buildFlowEnv(overrides = {}) {
   const base = getConfig();
-  const merged = { ...base, ...sanitizeOverrides(overrides) };
+  const cleaned = sanitizeOverrides(overrides);
+  // Empty password fields must not wipe .env / process.env secrets for this run.
+  for (const key of SECRET_ENV_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(cleaned, key) && !String(cleaned[key] || '').trim()) {
+      delete cleaned[key];
+    }
+  }
+  const merged = { ...base, ...cleaned };
   delete merged.freshPhone;
 
   const phone = String(merged.FLOW_PHONE || '').replace(/\D/g, '').slice(-10);
@@ -383,6 +401,12 @@ function buildFlowEnv(overrides = {}) {
   const forceTest =
     target === 'prod' || merged.FLOW_FORCE_TEST_TEACHER === '1' ? '1' : '0';
 
+  // Kits are hidden on "Live Classes" tab — force All whenever name looks like a kit.
+  let packageFilter = String(merged.BUY_OFFLINE_PACKAGE_FILTER || 'All').trim() || 'All';
+  if (/kit|skill\s*booster|learning\s*starter|annual/i.test(packageName) && !/^all$/i.test(packageFilter)) {
+    packageFilter = 'All';
+  }
+
   const flowEnv = {
     ...merged,
     ...urlBits,
@@ -395,6 +419,7 @@ function buildFlowEnv(overrides = {}) {
     FLOW_PACKAGE_ID: packageId,
     BUY_OFFLINE_PACKAGE_ID: packageId,
     ASSIGN_TEACHER_PACKAGE_ID: packageId || merged.ASSIGN_TEACHER_PACKAGE_ID || '',
+    BUY_OFFLINE_PACKAGE_FILTER: packageFilter,
     FLOW_TRACK_ID: trackId,
     FLOW_DO_BUY: doBuy,
     FLOW_DO_BATCH: doBatch,

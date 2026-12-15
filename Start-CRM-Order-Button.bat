@@ -1,63 +1,74 @@
 @echo off
-setlocal
+setlocal EnableExtensions
 cd /d "%~dp0"
 
-set PORT=5057
-set PAGE=http://127.0.0.1:%PORT%
-set TASK=ClassMonitor CRM Order Button
-
-echo.
-echo === CRM → Stagelearn Order Button ===
-echo.
-
-REM Prefer Windows Scheduled Task (survives Cursor / terminal close)
-schtasks /Query /TN "%TASK%" >nul 2>&1
-if errorlevel 1 (
-  echo Installing permanent task ^(logon + auto-restart^)...
-  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\setup-crm-order-button-task.ps1"
-  if errorlevel 1 (
-    echo Task install failed — starting watchdog directly...
-    goto :direct
+set "PORT=5057"
+set "PAGE=http://127.0.0.1:%PORT%"
+set "HEALTH=%PAGE%/api/health"
+set "SERVERJS=%~dp0scripts\crm-order\button-server.js"
+set "WATCHDOG=%~dp0scripts\crm-order\keep-button-alive.ps1"
+set "NODE=%ProgramFiles%\nodejs\node.exe"
+if not exist "%NODE%" if exist "%LocalAppData%\Programs\node\node.exe" set "NODE=%LocalAppData%\Programs\node\node.exe"
+if not exist "%NODE%" (
+  for /f "delims=" %%i in ('where.exe node 2^>nul') do (
+    set "NODE=%%i"
+    goto :got_node
   )
-  goto :open
 )
+:got_node
 
-echo Starting scheduled task "%TASK%"...
-schtasks /Run /TN "%TASK%" >nul 2>&1
-timeout /t 2 /nobreak >nul
+echo.
+echo === CRM to Stagelearn Order Button ===
+echo.
 
-powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$ok=$false; for ($i=0; $i -lt 40; $i++) { try { $r=Invoke-WebRequest -Uri '%PAGE%/api/health' -UseBasicParsing -TimeoutSec 2; if ($r.StatusCode -eq 200) { $ok=$true; break } } catch {}; Start-Sleep -Milliseconds 400 }; if (-not $ok) { exit 1 }; Write-Host 'Server healthy.'"
-if errorlevel 1 (
-  echo Task did not become healthy — falling back to direct watchdog...
-  goto :direct
+if not exist "%NODE%" (
+  echo ERROR: Node.js not found.
+  pause
+  exit /b 1
 )
-goto :open
-
-:direct
-echo Freeing port %PORT% if needed...
-powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$conns=Get-NetTCPConnection -LocalPort %PORT% -State Listen -ErrorAction SilentlyContinue; foreach($c in $conns){ try{ Stop-Process -Id $c.OwningProcess -Force -ErrorAction Stop } catch {} }"
-timeout /t 1 /nobreak >nul
-start "ClassMonitor-CRM-Order-Watchdog" /MIN powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0scripts\crm-order\keep-button-alive.ps1"
-timeout /t 3 /nobreak >nul
-powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$ok=$false; for ($i=0; $i -lt 40; $i++) { try { $r=Invoke-WebRequest -Uri '%PAGE%/api/health' -UseBasicParsing -TimeoutSec 2; if ($r.StatusCode -eq 200) { $ok=$true; break } } catch {}; Start-Sleep -Milliseconds 400 }; if (-not $ok) { Write-Host 'ERROR: server did not become healthy'; exit 1 }; Write-Host 'Server healthy.'"
-if errorlevel 1 (
-  echo.
-  echo Server start failed. Check Node.js / port %PORT%.
-  echo Log: logs\crm-order-button\watchdog.log
+if not exist "%SERVERJS%" (
+  echo ERROR: Missing %SERVERJS%
   pause
   exit /b 1
 )
 
+call :is_up
+if not errorlevel 1 goto :open
+
+echo Starting server on port %PORT%...
+REM Do not use Task Scheduler, CIM, or Stop-Process here: they return
+REM "Access is denied" on restricted Windows profiles.
+start "ClassMonitor-CRM-Order-Button" /MIN "%NODE%" "%SERVERJS%"
+start "ClassMonitor-CRM-Order-Watchdog" /MIN powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%WATCHDOG%"
+
+set /a _n=0
+:wait
+call :is_up
+if not errorlevel 1 (
+  echo Server healthy.
+  goto :open
+)
+set /a _n+=1
+if %_n% GEQ 30 goto :fail
+ping -n 2 127.0.0.1 >nul 2>&1
+goto :wait
+
+:fail
+echo.
+echo Server start failed. Port %PORT% / Node:
+echo   %NODE%
+echo Log: logs\crm-order-button\watchdog.log
+pause
+exit /b 1
+
 :open
-echo Opening browser...
+echo Opening %PAGE%
 start "" "%PAGE%"
-echo.
-echo Panel: %PAGE%
-echo Big button: Run Full Flow
-echo Permanent: Windows task "%TASK%" ^(At logon + auto-restart^)
-echo.
-timeout /t 4 /nobreak >nul
+echo Ready - Run Full Flow dabao.
+ping -n 3 127.0.0.1 >nul 2>&1
 exit /b 0
+
+:is_up
+curl.exe -fsS --max-time 3 "%HEALTH%" >nul 2>&1
+if not errorlevel 1 exit /b 0
+exit /b 1

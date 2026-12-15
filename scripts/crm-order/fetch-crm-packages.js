@@ -30,32 +30,90 @@ function readPackagesCache() {
   }
 }
 
-async function openSaleForm(page, base) {
-  const phoneRaw = process.env.DEVCRM_LEAD_PHONE || '';
-  const phone = String(phoneRaw).replace(/\D/g, '').slice(-10);
+async function findLeadAcrossTabs(page, base, phone) {
+  const digits = String(phone || '').replace(/\D/g, '').slice(-10);
+  const tabs = String(process.env.DEVCRM_LEAD_SEARCH_TABS || '')
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const paths = [
+    ...tabs,
+    '/admin/lead?show=20',
+    '/admin/lead/leadbank?show=20',
+    '/admin/lead/assigned?show=20',
+    '/admin/lead/followup?show=20',
+    '/admin/lead/leadVisits?visit=true&show=20',
+    '/admin/lead/callhistory',
+    '/admin/lead',
+  ];
+  const seen = new Set();
+  const queries = digits
+    ? [...new Set([digits, `91${digits}`, String(phone).replace(/\D/g, '')])]
+    : [];
 
-  await page.goto(`${base}/admin/lead`, { waitUntil: 'domcontentloaded' });
-  await page.waitForTimeout(1200);
+  for (const tabPath of paths) {
+    const key = tabPath.replace(/\/$/, '') || '/admin/lead';
+    if (seen.has(key)) continue;
+    seen.add(key);
 
-  if (phone) {
-    const search = page.getByPlaceholder(/Search name or phone/i);
-    if (await search.isVisible().catch(() => false)) {
-      await search.fill(phone);
-      await search.press('Enter');
-      await page.waitForTimeout(1500);
+    await page.goto(`${base}${key}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await page.waitForTimeout(900);
+
+    const search = page
+      .getByPlaceholder(/Search name or phone/i)
+      .or(page.getByRole('textbox', { name: /Search name or phone/i }))
+      .or(page.locator('#search:visible'))
+      .first();
+
+    if (digits && (await search.isVisible().catch(() => false))) {
+      for (const q of queries) {
+        await search.fill('');
+        await search.fill(q);
+        await search.press('Enter');
+        await page.waitForTimeout(1500);
+        const hit = page
+          .locator('table tbody tr')
+          .filter({ hasText: new RegExp(digits) })
+          .first();
+        if (await hit.isVisible().catch(() => false)) {
+          const phoneCell = hit
+            .locator('td,a,button')
+            .filter({ hasText: new RegExp(digits) })
+            .first();
+          if (await phoneCell.count()) {
+            await phoneCell.click({ timeout: 10000 });
+          } else {
+            await hit.click();
+          }
+          await page.waitForTimeout(1000);
+          return true;
+        }
+      }
+    }
+
+    // Fallback only when no phone configured: first row with a phone.
+    if (!digits) {
+      const row = page.locator('table tbody tr').first();
+      if (await row.isVisible().catch(() => false)) {
+        const phoneCell = row.locator('td,a,button').filter({ hasText: /\d{10}/ }).first();
+        if (await phoneCell.count()) await phoneCell.click({ timeout: 10000 });
+        else await row.click();
+        await page.waitForTimeout(1000);
+        return true;
+      }
     }
   }
+  return false;
+}
 
-  const row = page.locator('table tbody tr').first();
-  await row.waitFor({ state: 'visible', timeout: 20000 });
-  // Prefer phone cell; fallback first row click.
-  const phoneCell = row.locator('td,a,button').filter({ hasText: /\d{10}/ }).first();
-  if (await phoneCell.count()) {
-    await phoneCell.click({ timeout: 10000 });
-  } else {
-    await row.click();
+async function openSaleForm(page, base) {
+  const phoneRaw = process.env.DEVCRM_LEAD_PHONE || '';
+  const opened = await findLeadAcrossTabs(page, base, phoneRaw);
+  if (!opened) {
+    throw new Error(
+      `Lead not found across CRM tabs for DEVCRM_LEAD_PHONE="${phoneRaw}"`
+    );
   }
-  await page.waitForTimeout(1000);
 
   const callLead = page.getByRole('button', { name: /Call Lead/i });
   await callLead.waitFor({ state: 'visible', timeout: 20000 });

@@ -195,12 +195,13 @@ class BuyOfflinePage {
   }
 
   async ensureStudentNameFilled() {
+    // alpha-only field — series names must be letters only (Child automation One…).
     const name = this.studentNameSafe();
     const input = this.page.locator('#txtChildName');
+    await expect(input).toBeVisible({ timeout: 15000 });
     await input.fill('');
     await input.fill(name);
     await expect(input).toHaveValue(name);
-    // Guard against UI defaulting back to literal "Child".
     const current = String(await input.inputValue()).trim();
     if (!current || /^child$/i.test(current)) {
       await input.fill('Child automation');
