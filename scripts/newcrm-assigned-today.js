@@ -36,9 +36,14 @@ async function main() {
   const initialPassword = process.env.NEWCRM_INITIAL_PASSWORD || password;
   if (!email || !password) throw new Error('Set NEWCRM_LOGIN_EMAIL and NEWCRM_LOGIN_PASSWORD before running.');
   const showBrowser = process.env.NEWCRM_SHOW_BROWSER === '1';
-  const browser = await chromium.launch({ channel: process.env.DEVCRM_BROWSER_CHANNEL || 'chrome', headless: !showBrowser });
+  const browser = await chromium.launch({
+    channel: process.env.DEVCRM_BROWSER_CHANNEL || 'chrome',
+    headless: !showBrowser,
+    args: showBrowser ? ['--start-maximized'] : [],
+  });
   try {
-    const page = await browser.newPage();
+    const context = await browser.newContext(showBrowser ? { viewport: null } : {});
+    const page = await context.newPage();
     await page.goto(`${base}/login`, { waitUntil: 'domcontentloaded' });
     await page.getByRole('textbox', { name: 'Email address' }).fill(email);
     await page.getByRole('textbox', { name: 'Password' }).fill(initialPassword);
