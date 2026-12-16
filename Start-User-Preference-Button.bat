@@ -2,17 +2,16 @@
 cd /d "%~dp0"
 set URL=http://127.0.0.1:5059/
 set CHROME=C:\Program Files\Google\Chrome\Application\chrome.exe
-set WATCH=%~dp0scripts\user-preference\keep-button-alive.ps1
+set SERVER=%~dp0scripts\user-preference\button-server.js
 set LOGDIR=%~dp0logs\user-preference-button
 if not exist "%LOGDIR%" mkdir "%LOGDIR%"
-start "" /min powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%WATCH%"
-powershell -NoProfile -Command "$ok=$false; 1..30 | ForEach-Object { try { $r=Invoke-WebRequest '%URL%api/health' -UseBasicParsing -TimeoutSec 2; if($r.StatusCode -eq 200){$ok=$true; break} } catch {}; Start-Sleep -Milliseconds 400 }; if($ok){exit 0}else{exit 1}" >nul 2>&1
+rem Start the panel directly. A shortcut must open reliably even when the watchdog is unavailable.
+powershell -NoProfile -Command "try { $r=Invoke-WebRequest '%URL%api/health' -UseBasicParsing -TimeoutSec 2; if($r.StatusCode -eq 200){exit 0} } catch {}; exit 1" >nul 2>&1
 if errorlevel 1 (
-  echo User Preference panel could not start.
-  echo Check "%LOGDIR%\watchdog.log"
-  pause
-  exit /b 1
+  start "CM-UserPreference" /min "%ProgramFiles%\nodejs\node.exe" "%SERVER%"
 )
+rem Give Node a moment to bind the local port. Do not block the user on a false health-check timeout.
+powershell -NoProfile -Command "Start-Sleep -Seconds 3" >nul 2>&1
 if exist "%CHROME%" (
   start "" "%CHROME%" "--new-window" "%URL%"
 ) else (
