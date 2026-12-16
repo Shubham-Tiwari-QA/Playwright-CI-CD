@@ -65,3 +65,6 @@ jmeter.log
 # ALT audit evidence (keep reports/*.md/csv optionally tracked)
 /reports/alt-audit/screenshots/
 /reports/alt-audit/robots.txt.copy
+
+# Local linked worktrees (each has its own Git checkout and must not be nested)
+/.worktrees/
