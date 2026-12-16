@@ -34,6 +34,13 @@
       width: min(760px, 100%);
       margin: 0 auto;
     }
+    main.card > h1, main.card > .sub { display: none; }
+    .hero { text-align: left; margin-bottom: 22px; }
+    .hero-eyebrow { color: #5eead4; font-size: .78rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+    .hero h1 { margin: 6px 0 8px; text-align: left; font-size: 1.65rem; }
+    .hero p { margin: 0; color: var(--muted); line-height: 1.55; }
+    .workflow-summary { margin-top: 14px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .workflow-summary div { padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: #0f1a2c; font-size: .8rem; color: #cbd5e1; }
     .card {
       background: color-mix(in srgb, var(--card) 94%, black);
       border: 1px solid var(--line);
@@ -289,6 +296,16 @@
 <body>
   <div class="wrap">
     <main class="card">
+      <header class="hero">
+        <div class="hero-eyebrow">ClassMonitor Operations</div>
+        <h1>Subscription Management Console</h1>
+        <p>Review customer details, validate the selected workflow, and create or update subscriptions, batches, and teacher assignments with a clear audit trail.</p>
+        <div class="workflow-summary">
+          <div><strong>1. Review</strong><br>Confirm customer and package details.</div>
+          <div><strong>2. Process</strong><br>Select only the required workflow steps.</div>
+          <div><strong>3. Confirm</strong><br>Review completion status and email report.</div>
+        </div>
+      </header>
       <h1>Subscription Operations Console</h1>
       <p class="sub">
         Number daalo → check → batch (agar nahi) → teacher assign.
@@ -349,10 +366,10 @@
               <input id="FLOW_PHONE" name="FLOW_PHONE" placeholder="98xxxxxxxx" />
             </div>
             <div class="field" style="align-self:end;">
-              <button id="genPhoneBtn" type="button" style="padding:10px 12px;font-size:0.9rem;background:#334155;">Generate phone</button>
+              <button id="genPhoneBtn" type="button" style="padding:10px 12px;font-size:0.9rem;background:#334155;">Generate Test Number</button>
             </div>
             <div class="field full">
-              <label for="pkgSelect">Package list (1-1 + Kit + baaki sab)</label>
+              <label for="pkgSelect">Available packages and learning kits</label>
               <select id="pkgSelect"></select>
               <div id="pkgMeta" style="margin-top:6px;color:#94a3b8;font-size:0.82rem;text-align:left;"></div>
             </div>
@@ -373,13 +390,13 @@
               <input id="FLOW_TRACK_ID" name="FLOW_TRACK_ID" />
             </div>
             <div class="field" style="align-self:end;">
-              <button id="refreshPkgsBtn" type="button" style="padding:10px 12px;font-size:0.9rem;background:#334155;">Refresh packages</button>
+              <button id="refreshPkgsBtn" type="button" style="padding:10px 12px;font-size:0.9rem;background:#334155;">Refresh Available Packages</button>
             </div>
           </div>
         </details>
 
         <details class="section" open>
-          <summary>Buy Offline form</summary>
+          <summary>Offline Payment and Subscription Details</summary>
           <div class="fields">
             <div class="field">
               <label for="BUY_OFFLINE_USER_NAME">Parent name</label>
@@ -407,7 +424,7 @@
               <input id="BUY_OFFLINE_STUDENT_CLASS" name="BUY_OFFLINE_STUDENT_CLASS" />
             </div>
             <div class="field">
-              <label for="BUY_OFFLINE_PACKAGE_FILTER">Package filter tab (All = kits + live)</label>
+              <label for="BUY_OFFLINE_PACKAGE_FILTER">Package catalogue filter (All includes kits and live programs)</label>
               <input id="BUY_OFFLINE_PACKAGE_FILTER" name="BUY_OFFLINE_PACKAGE_FILTER" placeholder="All" />
             </div>
             <div class="field">
@@ -426,7 +443,7 @@
         </details>
 
         <details class="section" open>
-          <summary>Batch + Teacher</summary>
+          <summary>Batch and Teacher Assignment</summary>
           <div class="fields">
             <div class="field">
               <label for="FLOW_START_DATE">Start date (YYYY-MM-DD)</label>
@@ -462,7 +479,7 @@
               <input id="ASSIGN_TEACHER_FALLBACK_NAME" name="ASSIGN_TEACHER_FALLBACK_NAME" />
             </div>
             <div class="field" style="align-self:end;">
-              <button id="refreshTeachersBtn" type="button" style="padding:10px 12px;font-size:0.9rem;background:#334155;">Refresh Test teachers</button>
+              <button id="refreshTeachersBtn" type="button" style="padding:10px 12px;font-size:0.9rem;background:#334155;">Refresh Available Teachers</button>
             </div>
           </div>
         </details>
@@ -538,8 +555,8 @@
         </details>
 
         <div class="actions">
-          <button id="saveBtn" type="button">Save details</button>
-          <button id="runBtn" type="button">Create / Run Flow</button>
+          <button id="saveBtn" type="button">Save Configuration</button>
+          <button id="runBtn" type="button">Run Subscription Workflow</button>
         </div>
         <label class="check" style="margin:10px 0 0;display:flex;align-items:center;gap:8px;">
           <input type="checkbox" id="keepLastSaved" checked />
@@ -547,13 +564,13 @@
         </label>
         <p id="lastSavedNote" class="email-hint" style="margin-top:8px;">No local save yet — Stage/Live pe Save details dabao.</p>
         <div style="margin-top:10px;display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-          <button id="unlockBtn" type="button" style="padding:10px 12px;font-size:0.9rem;background:#334155;">Unlock if stuck</button>
-          <button id="healthBtn" type="button" style="padding:10px 12px;font-size:0.9rem;background:#334155;">Check server</button>
+          <button id="unlockBtn" type="button" style="padding:10px 12px;font-size:0.9rem;background:#334155;">Reset Stuck Workflow</button>
+          <button id="healthBtn" type="button" style="padding:10px 12px;font-size:0.9rem;background:#334155;">Check Service Status</button>
         </div>
       </form>
 
       <div id="status" class="status idle">
-        <div class="label">Status</div>
+        <div class="label">Workflow Status</div>
         <div class="value" id="statusText">Loading config…</div>
       </div>
       <div id="log" class="log">Waiting…</div>
@@ -657,9 +674,33 @@
     let lastLogCount = 0;
     let uiBusy = false;
 
+    function professionalStatus(text) {
+      const value = String(text || '');
+      if (value.startsWith('Ticks')) {
+        return value
+          .replace('Ticks', 'Workflow selections updated')
+          .replace('Payment:', 'Payment: ')
+          .replace('Batch:', 'Batch creation: ')
+          .replace('Assign:', 'Teacher assignment: ')
+          .replace(/ON/g, 'selected')
+          .replace(/off/g, 'not selected');
+      }
+      if (value.startsWith('Unlocked.')) return 'Workflow lock cleared. You may now start a new workflow.';
+      if (value.startsWith('Server down') || value.startsWith('Server not reachable')) {
+        return 'Service is unavailable. Start the Subscription Flow desktop shortcut, then try again.';
+      }
+      if (value.startsWith('Ready.')) return 'Ready. Select the required package and track, then start the workflow.';
+      if (value.startsWith('Starting')) return 'Starting subscription workflow…';
+      if (value.startsWith('Saving details')) return 'Saving configuration…';
+      if (value.includes('details saved')) {
+        return value.replace(/details saved.*$/, 'configuration saved successfully. Stage and Production settings are maintained separately.');
+      }
+      return value;
+    }
+
     function setStatus(kind, text) {
       statusEl.className = 'status ' + kind;
-      statusText.textContent = text;
+      statusText.textContent = professionalStatus(text);
     }
 
     function setControlsBusy(busy) {
@@ -1503,6 +1544,26 @@
         stopPoll();
       }
     });
+
+    function updateCheckboxCopy(id, text) {
+      const input = document.getElementById(id);
+      const label = input && input.closest('label');
+      if (!label) return;
+      const textNode = Array.from(label.childNodes).reverse().find((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+      if (textNode) textNode.textContent = ` ${text}`;
+    }
+
+    function professionalizeStaticCopy() {
+      updateCheckboxCopy('tickBuy', 'Create offline payment and subscription (new customer only)');
+      updateCheckboxCopy('tickBatch', 'Create a batch when no eligible batch exists');
+      updateCheckboxCopy('tickAssign', 'Assign an available teacher');
+      updateCheckboxCopy('keepLastSaved', 'Keep separate saved configurations for Stage and Production');
+      document.getElementById('lastSavedNote').textContent =
+        'No saved configuration yet. Review the details and select Save Configuration.';
+      logEl.textContent = 'Awaiting workflow activity…';
+    }
+
+    professionalizeStaticCopy();
 
     loadConfig()
       .then(async () => {

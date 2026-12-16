@@ -9,13 +9,12 @@ echo.
 echo === Stagelearn Session Flow Button ===
 echo.
 
-echo Freeing port %PORT% if needed...
-powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$conns=Get-NetTCPConnection -LocalPort %PORT% -State Listen -ErrorAction SilentlyContinue; foreach($c in $conns){ try{ Stop-Process -Id $c.OwningProcess -Force -ErrorAction Stop } catch {} }"
-timeout /t 1 /nobreak >nul
+echo Starting the protected Session Flow service on port %PORT%...
+rem The watchdog owns the port. Do not kill listeners here: a second desktop
+rem click previously raced an existing watchdog and caused "Access is denied".
 
 start "ClassMonitor-Session-Flow-Watchdog" /MIN powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0scripts\session-flow\keep-button-alive.ps1"
-timeout /t 3 /nobreak >nul
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Sleep -Seconds 3"
 
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$ok=$false; for ($i=0; $i -lt 40; $i++) { try { $r=Invoke-WebRequest -Uri '%PAGE%/api/health' -UseBasicParsing -TimeoutSec 2; if ($r.StatusCode -eq 200) { $ok=$true; break } } catch {}; Start-Sleep -Milliseconds 400 }; if (-not $ok) { Write-Host 'ERROR: server did not become healthy'; exit 1 }; Write-Host 'Server healthy.'"
@@ -33,5 +32,4 @@ echo.
 echo Panel: %PAGE%
 echo Big button: Run Full Flow + Mail
 echo.
-timeout /t 3 /nobreak >nul
 exit /b 0

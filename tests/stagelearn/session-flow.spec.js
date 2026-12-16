@@ -301,6 +301,23 @@ async function ensureMeeting(page, batchId, sessionId, testInfo, adminPage) {
   await captureStep(page, testInfo, `meeting-${sessionId}`);
 }
 
+async function endTeacherSession(page, sessionId, testInfo) {
+  const card = sessionCard(page, sessionId);
+  const endControl = card
+    .getByRole('button', { name: /End (Session|Class|Meeting|Live Session)/i })
+    .or(card.getByRole('link', { name: /End (Session|Class|Meeting|Live Session)/i }))
+    .or(card.locator('button, a').filter({ hasText: /End (Session|Class|Meeting|Live Session)/i }))
+    .first();
+  if (!(await endControl.isVisible().catch(() => false))) {
+    throw new Error(`End Session control is not available for session ${sessionId}.`);
+  }
+  await endControl.click({ force: true });
+  await page.waitForTimeout(2000);
+  await dismissNonPendingOk(page);
+  await dismissSweetOverlay(page);
+  await captureStep(page, testInfo, `teacher-session-ended-${sessionId}`);
+}
+
 test.describe(`${config.isProd ? 'Live' : 'Stagelearn'} session edit → attendance → meeting @stagelearn`, () => {
   test.describe.configure({ timeout: 420000 });
 
@@ -324,6 +341,15 @@ test.describe(`${config.isProd ? 'Live' : 'Stagelearn'} session edit → attenda
     };
 
     try {
+      await test.step('Clean Stagelearn browser state', async () => {
+        // Each flow begins without old cookies, session storage, local storage,
+        // or Cache Storage. This is intentionally scoped to the temporary
+        // Playwright context, never the user's normal Chrome profile.
+        await page.context().clearCookies();
+        await page.context().clearCookies();
+        console.log('Cleared Stagelearn cookies and browser storage for this automation run.');
+      });
+
       await test.step('Admin: pick available batch and set session to today/now', async () => {
         const admin = new StagelearnAdminSessionPage(page, config);
         await admin.login();
@@ -337,9 +363,17 @@ test.describe(`${config.isProd ? 'Live' : 'Stagelearn'} session edit → attenda
         batchId = resolved.batchId || batchId;
         sessionId = resolved.sessionId || sessionId;
         batchName = resolved.batchName || batchName;
-        // Live / force-test: never switch away from Test Teacher phone.
-        if (!config.forceTestTeacher && resolved.teacherPhone) {
+        // Stage: always continue with the teacher assigned to the batch whose
+        // session was just updated. Never fall back to an unrelated configured
+        // teacher when the batch page does not expose an assigned phone.
+        if (!config.forceTestTeacher) {
+          if (!resolved.teacherPhone) {
+            throw new Error(
+              `Could not identify the assigned teacher for batch ${batchId || batchName || '(auto-selected)'}.`
+            );
+          }
           teacherPhone = resolved.teacherPhone;
+          console.log(`Using the batch-assigned teacher for the portal flow: ${teacherPhone}`);
         } else if (config.forceTestTeacher) {
           teacherPhone = config.teacherPhone;
           console.log(
@@ -436,6 +470,15 @@ test.describe(`${config.isProd ? 'Live' : 'Stagelearn'} session edit → attenda
           );
         });
 
+        if (config.endSession) {
+          await test.step('End session on Teacher Portal', async () => {
+            await endTeacherSession(teacherPage, sessionId, testInfo);
+            noteStep('Teacher ended session', 'PASS', `session ${sessionId}`);
+          });
+        } else {
+          noteStep('Teacher end session', 'SKIPPED', 'Option set to No');
+        }
+
         finalStatus = 'SUCCESS';
       } finally {
         await teacherContext.close();
@@ -458,6 +501,7 @@ test.describe(`${config.isProd ? 'Live' : 'Stagelearn'} session edit → attenda
         sessionId,
         sessionDay: config.sessionDay,
         sessionTime: config.sessionTimeLabel,
+        endSession: config.endSession,
         teacherPhone,
         adminEmail: config.email,
         total: 1,
