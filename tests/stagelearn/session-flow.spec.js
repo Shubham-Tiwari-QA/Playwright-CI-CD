@@ -301,6 +301,23 @@ async function ensureMeeting(page, batchId, sessionId, testInfo, adminPage) {
   await captureStep(page, testInfo, `meeting-${sessionId}`);
 }
 
+async function endTeacherSession(page, sessionId, testInfo) {
+  const card = sessionCard(page, sessionId);
+  const endControl = card
+    .getByRole('button', { name: /End (Session|Class|Meeting|Live Session)/i })
+    .or(card.getByRole('link', { name: /End (Session|Class|Meeting|Live Session)/i }))
+    .or(card.locator('button, a').filter({ hasText: /End (Session|Class|Meeting|Live Session)/i }))
+    .first();
+  if (!(await endControl.isVisible().catch(() => false))) {
+    throw new Error(`End Session control is not available for session ${sessionId}.`);
+  }
+  await endControl.click({ force: true });
+  await page.waitForTimeout(2000);
+  await dismissNonPendingOk(page);
+  await dismissSweetOverlay(page);
+  await captureStep(page, testInfo, `teacher-session-ended-${sessionId}`);
+}
+
 test.describe(`${config.isProd ? 'Live' : 'Stagelearn'} session edit → attendance → meeting @stagelearn`, () => {
   test.describe.configure({ timeout: 420000 });
 
@@ -461,6 +478,15 @@ test.describe(`${config.isProd ? 'Live' : 'Stagelearn'} session edit → attenda
           );
         });
 
+        if (config.endSession) {
+          await test.step('End session on Teacher Portal', async () => {
+            await endTeacherSession(teacherPage, sessionId, testInfo);
+            noteStep('Teacher ended session', 'PASS', `session ${sessionId}`);
+          });
+        } else {
+          noteStep('Teacher end session', 'SKIPPED', 'Option set to No');
+        }
+
         finalStatus = 'SUCCESS';
       } finally {
         await teacherContext.close();
@@ -483,6 +509,7 @@ test.describe(`${config.isProd ? 'Live' : 'Stagelearn'} session edit → attenda
         sessionId,
         sessionDay: config.sessionDay,
         sessionTime: config.sessionTimeLabel,
+        endSession: config.endSession,
         teacherPhone,
         adminEmail: config.email,
         total: 1,

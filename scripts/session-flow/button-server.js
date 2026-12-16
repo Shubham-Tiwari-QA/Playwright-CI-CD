@@ -56,6 +56,7 @@ const CONFIG_KEYS = [
   'SESSION_FLOW_SESSION_ID',
   'SESSION_FLOW_USE_NOW',
   'SESSION_FLOW_TIME_LABEL',
+  'SESSION_FLOW_END_SESSION',
   'SESSION_FLOW_TEACHER_PHONE',
   'TEACHER_PHONE',
   'SESSION_FLOW_LIVE_TEACHER_PHONE',
@@ -94,6 +95,7 @@ const DEFAULTS = {
   SESSION_FLOW_AUTO_BATCH: '1',
   SESSION_FLOW_USE_NOW: '1',
   SESSION_FLOW_TIME_LABEL: '',
+  SESSION_FLOW_END_SESSION: '0',
   SESSION_FLOW_TEACHER_PHONE: '8817001132',
   TEACHER_PHONE: '8817001132',
   SESSION_FLOW_LIVE_TEACHER_PHONE: '8319779122',
@@ -512,6 +514,7 @@ async function runSessionFlow(form = {}) {
     SESSION_FLOW_AUTO_BATCH: cfg.SESSION_FLOW_AUTO_BATCH || '1',
     SESSION_FLOW_USE_NOW: cfg.SESSION_FLOW_USE_NOW || '1',
     SESSION_FLOW_TIME_LABEL: cfg.SESSION_FLOW_TIME_LABEL || '',
+    SESSION_FLOW_END_SESSION: cfg.SESSION_FLOW_END_SESSION || '0',
     SESSION_FLOW_BATCH_NAME: cfg.SESSION_FLOW_BATCH_NAME || '',
     SESSION_FLOW_BATCH_ID: cfg.SESSION_FLOW_BATCH_ID || cfg.BATCH_ID || '',
     BATCH_ID: cfg.BATCH_ID || cfg.SESSION_FLOW_BATCH_ID || '',
@@ -744,6 +747,78 @@ const server = http.createServer(async (req, res) => {
         ok: false,
         error: String(err && err.message ? err.message : err),
       });
+    }
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/end-session') {
+    try {
+      const body = await readBody(req);
+      const batchId = String(body.batchId || '').trim();
+      const sessionId = String(body.sessionId || '').trim();
+      if (!batchId || !sessionId) {
+        return sendJson(res, 400, { ok: false, error: 'Batch ID and Session ID are required.' });
+      }
+      const cleaned = sanitizeOverrides(body);
+      if (Object.keys(cleaned).length) upsertEnvKeys(cleaned);
+      const cfg = getConfig();
+      const target = resolveTarget({ target: cfg.SESSION_FLOW_TARGET || cfg.FLOW_TARGET || 'stage' });
+      const urls = urlsForTarget(target);
+      const teacherPhone = target === 'prod'
+        ? (cfg.SESSION_FLOW_LIVE_TEACHER_PHONE || loadLiveTestTeacherPhone())
+        : (cfg.SESSION_FLOW_TEACHER_PHONE || cfg.TEACHER_PHONE || '');
+      pushLog(`Ending selected Teacher Portal session ? batch ${batchId} ? session ${sessionId}`);
+      const result = await runCommand(nodeBin(), [path.join(root, 'scripts', 'session-flow', 'end-teacher-session.js')], {
+        SESSION_FLOW_TARGET: target,
+        FLOW_TARGET: target,
+        BATCH_ID: batchId,
+        SESSION_ID: sessionId,
+        SESSION_FLOW_END_BATCH_ID: batchId,
+        SESSION_FLOW_END_SESSION_ID: sessionId,
+        SESSION_FLOW_TEACHER_PHONE: teacherPhone,
+        TEACHER_PHONE: teacherPhone,
+        SESSION_FLOW_TEACHER_OTP: cfg.SESSION_FLOW_TEACHER_OTP || cfg.TEACHER_OTP || '',
+        TEACHER_OTP: cfg.TEACHER_OTP || cfg.SESSION_FLOW_TEACHER_OTP || '',
+        TEACHER_BASE_URL: urls.TEACHER_BASE_URL,
+        TEACHER_LOGIN_URL: urls.TEACHER_LOGIN_URL,
+        PLAYWRIGHT_CHANNEL: cfg.PLAYWRIGHT_CHANNEL || 'chrome',
+        LIVE_HTTP_USER: cfg.LIVE_HTTP_USER || '',
+        LIVE_HTTP_PASSWORD: cfg.LIVE_HTTP_PASSWORD || '',
+      });
+      const ok = result.code === 0;
+      if (!ok) {
+        return sendJson(res, 500, {
+          ok: false,
+          emailSent: false,
+          error: String(result.stderr || result.stdout || 'Could not end session.').slice(-600),
+        });
+      }
+      writeSummary({ total: 1, passed: 1, failed: 0, skipped: 0 }, {
+        batchId,
+        sessionId,
+        teacherPhone,
+        target,
+      });
+      pushLog(`Session ended ? sending status email ? batch ${batchId} ? session ${sessionId}`);
+      const mail = await runCommand(nodeBin(), [path.join(root, 'scripts', 'session-flow', 'send-end-session-email.js')], {
+        SESSION_FLOW_EMAIL_TO: cfg.SESSION_FLOW_EMAIL_TO || cfg.EMAIL_TO,
+        EMAIL_TO: cfg.EMAIL_TO || cfg.SESSION_FLOW_EMAIL_TO,
+        SESSION_FLOW_END_BATCH_ID: batchId,
+        SESSION_FLOW_END_SESSION_ID: sessionId,
+        SESSION_FLOW_TEACHER_PHONE: teacherPhone,
+        TEACHER_PHONE: teacherPhone,
+        SESSION_FLOW_TARGET: target,
+        SMTP_TLS_REJECT_UNAUTHORIZED: 'false',
+        NODE_OPTIONS: [process.env.NODE_OPTIONS, '--use-system-ca'].filter(Boolean).join(' '),
+      });
+      const emailSent = mail.code === 0;
+      pushLog(emailSent ? 'End-session email: sent' : 'End-session email: failed');
+      return sendJson(res, emailSent ? 200 : 500, {
+        ok: emailSent,
+        emailSent,
+        error: emailSent ? null : String(mail.stderr || mail.stdout || 'End-session email failed.').slice(-600),
+      });
+    } catch (err) {
+      return sendJson(res, 500, { ok: false, error: String(err && err.message ? err.message : err) });
     }
   }
 
