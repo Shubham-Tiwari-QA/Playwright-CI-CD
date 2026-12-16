@@ -1,0 +1,22 @@
+{
+  "info": {
+    "name": "NewCRM Assigned Leads API",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [{ "key": "baseUrl", "value": "http://127.0.0.1:5061" }],
+  "item": [
+    {
+      "name": "Health Check",
+      "request": { "method": "GET", "header": [], "url": "{{baseUrl}}/api/health" }
+    },
+    {
+      "name": "Run Assigned Leads - Current Date",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"holdMs\": 0\n}" },
+        "url": "{{baseUrl}}/api/assigned-leads/today"
+      }
+    }
+  ]
+}

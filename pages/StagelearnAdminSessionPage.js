@@ -75,6 +75,17 @@ class StagelearnAdminSessionPage {
     }
 
     if (this.config.batchId) {
+      // A configured ID is authoritative. Live batch lists can be paginated or
+      // filtered, while the direct batch URL is stable on both Stage and Live.
+      const directBatchUrl = `${new URL(this.batchesUrl()).origin}/learn/admin/live_class/batch/${this.config.batchId}`;
+      await this.page.goto(directBatchUrl, { waitUntil: 'domcontentloaded' });
+      await this.page.waitForLoadState('networkidle', { timeout: 45000 }).catch(() => {});
+      if (new RegExp(`/live_class/batch/${this.config.batchId}(?:[/?#]|$)`).test(this.page.url())) {
+        this.resolvedBatchId = String(this.config.batchId);
+        console.log(`Opened configured batch directly: ${this.config.batchId}`);
+        return;
+      }
+
       const byId = this.page
         .locator(`a[href*="/live_class/"][href*="${this.config.batchId}"]`)
         .first();

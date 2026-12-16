@@ -61,6 +61,13 @@
       color: #99f6e4;
       background: #0f1a2c;
     }
+    .workflow-box { border: 1px solid var(--line); border-radius: 14px; background: #0f1a2c; padding: 14px; margin: 0 0 18px; }
+    .workflow-title { margin: 0 0 10px; font-size: 0.78rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: #94a3b8; }
+    .workflow-option { display: flex; align-items: center; gap: 10px; padding: 8px 4px; color: #f8fafc; cursor: pointer; font-size: .9rem; }
+    .workflow-option input { width: 17px; height: 17px; accent-color: #2563eb; }
+    .workflow-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+    .workflow-actions button { padding: 10px 12px; font-size: .88rem; background: #334155; }
+    .workflow-actions button:hover { background: #475569; }
     .tabs {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -318,6 +325,16 @@
         <span class="chip">5 Meeting</span>
         <span class="chip">6 Mail</span>
       </div>
+      <section class="workflow-box" aria-labelledby="workflowTitle">
+        <h2 class="workflow-title" id="workflowTitle">Workflow steps — selected steps only</h2>
+        <label class="workflow-option"><input class="workflow-step" type="checkbox" value="admin" checked /> 1. Admin login</label>
+        <label class="workflow-option"><input class="workflow-step" type="checkbox" value="batch" checked /> 2. Batch + session time update</label>
+        <label class="workflow-option"><input class="workflow-step" type="checkbox" value="teacher" checked /> 3. Teacher attendance</label>
+        <label class="workflow-option"><input class="workflow-step" type="checkbox" value="student" checked /> 4. Student attendance</label>
+        <label class="workflow-option"><input class="workflow-step" type="checkbox" value="meeting" checked /> 5. Create / verify meeting</label>
+        <label class="workflow-option"><input class="workflow-step" type="checkbox" value="mail" checked /> 6. Send email report</label>
+        <div class="workflow-actions"><button id="selectAllSteps" type="button">Select all</button><button id="clearAllSteps" type="button">Clear</button></div>
+      </section>
 
       <details class="section" open>
         <summary>Run settings</summary>
@@ -345,8 +362,8 @@
           <div class="field">
             <label>Use today / now time</label>
             <select id="SESSION_FLOW_USE_NOW">
-              <option value="1">Yes ? previous 30-minute slot</option>
-              <option value="0">No ? use selected slot</option>
+              <option value="1">Yes — previous 30-minute slot</option>
+              <option value="0">No — use selected slot</option>
             </select>
           </div>
           <div class="field">
@@ -458,6 +475,12 @@
         <button id="mailBtn" type="button">Send mail only</button>
         <button id="runBtn" type="button">Run Full Flow + Mail</button>
       </div>
+      <div class="workflow-actions" style="margin:12px 0 0;">
+        <button id="lastFlowBtn" type="button">View last flow history</button>
+        <button id="sendLastFlowMailBtn" type="button" style="background:#0f766e;">Send last flow report</button>
+      </div>
+      <div id="lastFlowHistory" class="email-hint" style="margin-top:10px;white-space:pre-wrap;">Last flow history loading...</div>
+
       <details class="section" style="margin-top:16px;">
         <summary>Teacher Portal — End a Selected Session</summary>
         <div class="fields">
@@ -471,7 +494,7 @@
           </div>
           <div class="field full">
             <button id="endSelectedSessionBtn" type="button" style="background:#b91c1c;">End Selected Session on Teacher Portal</button>
-            <div class="email-hint">This is a separate live action. It does not run the full flow or send email.</div>
+            <div class="email-hint">Separate live action: full flow will not run. After the portal confirms the session is ended, a dedicated End Session report email is sent.</div>
             <div id="endSessionResult" class="email-hint" aria-live="polite"></div>
           </div>
         </div>
@@ -564,6 +587,12 @@
     const endSessionId = document.getElementById('endSessionId');
     const endSelectedSessionBtn = document.getElementById('endSelectedSessionBtn');
     const endSessionResult = document.getElementById('endSessionResult');
+    const lastFlowBtn = document.getElementById('lastFlowBtn');
+    const sendLastFlowMailBtn = document.getElementById('sendLastFlowMailBtn');
+    const lastFlowHistory = document.getElementById('lastFlowHistory');
+    const workflowSteps = Array.from(document.querySelectorAll('.workflow-step'));
+    const selectAllSteps = document.getElementById('selectAllSteps');
+    const clearAllSteps = document.getElementById('clearAllSteps');
 
     let emailRecipients = [];
     /** @type {{label:string,url:string}[]} */
@@ -589,6 +618,8 @@
       }
     }
     populateTimeSlots();
+    selectAllSteps.addEventListener('click', () => workflowSteps.forEach((step) => { step.checked = true; }));
+    clearAllSteps.addEventListener('click', () => workflowSteps.forEach((step) => { step.checked = false; }));
     timeSlotSelect.addEventListener('change', () => {
       if (timeSlotSelect.value) document.getElementById('SESSION_FLOW_USE_NOW').value = '0';
     });
@@ -741,6 +772,14 @@
           ? 'Live tab · is tab ki apni saved details'
           : 'Stage tab · is tab ki apni saved details';
     }
+
+    // Keep Stage and Production history separate when switching tabs.
+    // loadLastFlowHistory is declared below and is available here at click time.
+    const originalSwitchTarget = switchTarget;
+    switchTarget = function(nextTarget) {
+      originalSwitchTarget(nextTarget);
+      loadLastFlowHistory();
+    };
 
     function normalizeEmail(value) {
       return String(value || '').trim().toLowerCase();
@@ -935,6 +974,7 @@
       data.EMAIL_TO = data.SESSION_FLOW_EMAIL_TO || '';
       data.SESSION_FLOW_BATCH_ID = data.BATCH_ID || '';
       data.SESSION_FLOW_SESSION_ID = data.SESSION_ID || '';
+      data.SESSION_FLOW_STEPS = workflowSteps.filter((step) => step.checked).map((step) => step.value).join(',');
       return data;
     }
 
@@ -1044,6 +1084,8 @@
       runBtn.disabled = busy;
       saveBtn.disabled = busy;
       mailBtn.disabled = busy;
+      lastFlowBtn.disabled = busy;
+      sendLastFlowMailBtn.disabled = busy;
     }
 
     function paintStatus(s) {
@@ -1096,6 +1138,27 @@
       paintStatus(s);
     }
 
+    function paintLastFlow(details) {
+      const steps = Array.isArray(details.steps) ? details.steps.map((step) => `${step.status || '-'}: ${step.title || '-'}`).join(' | ') : '';
+      lastFlowHistory.textContent = [
+        `Last flow: ${details.status || '-'}`,
+        `Environment: ${details.target || '-'}`,
+        `Batch: ${details.batchId || '-'}  |  Session: ${details.sessionId || '-'}`,
+        `Teacher: ${details.teacherPhone || '-'}`,
+        `Completed: ${details.duration || '-'}`,
+        steps ? `Steps: ${steps}` : '',
+      ].filter(Boolean).join('\n');
+    }
+
+    async function loadLastFlowHistory() {
+      try {
+        const data = await api('/api/history/latest?target=' + encodeURIComponent(currentTarget()));
+        paintLastFlow(data.details);
+      } catch (err) {
+        lastFlowHistory.textContent = 'No saved ' + targetLabel(currentTarget()) + ' flow available yet.';
+      }
+    }
+
     saveBtn.addEventListener('click', async () => {
       try {
         const form = formData();
@@ -1134,6 +1197,24 @@
       }
     });
 
+    lastFlowBtn.addEventListener('click', loadLastFlowHistory);
+    sendLastFlowMailBtn.addEventListener('click', async () => {
+      try {
+        setBusy(true);
+        statusEl.className = 'status run';
+        statusEl.textContent = 'Sending last flow report...';
+        const data = await api('/api/email-last', { method: 'POST', body: JSON.stringify({ target: currentTarget() }) });
+        paintLastFlow(data.details);
+        statusEl.className = 'status ok';
+        statusEl.textContent = 'Last flow report sent successfully.';
+      } catch (err) {
+        statusEl.className = 'status bad';
+        statusEl.textContent = String(err.message || err);
+      } finally {
+        setBusy(false);
+      }
+    });
+
     runBtn.addEventListener('click', async () => {
       try {
         setBusy(true);
@@ -1165,9 +1246,9 @@
       try {
         setBusy(true);
         endSelectedSessionBtn.disabled = true;
-        endSessionResult.textContent = `Request sent: Batch ${batchId} ? Session ${sessionId} ? Teacher Portal action in progress.`;
+        endSessionResult.textContent = `Request sent: Batch ${batchId} · Session ${sessionId} · Teacher Portal action in progress.`;
         statusEl.className = 'status run';
-        statusEl.textContent = `Ending Session ${sessionId} on Teacher Portal?`;
+        statusEl.textContent = `Ending Session ${sessionId} on Teacher Portal…`;
         const data = await api('/api/end-session', {
           method: 'POST',
           body: JSON.stringify({ batchId, sessionId, ...formData() }),
@@ -1175,11 +1256,10 @@
         statusEl.className = 'status ' + (data.ok ? 'ok' : 'bad');
         statusEl.textContent = data.ok ? `Session ${sessionId} ended successfully.` : (data.error || 'Could not end session.');
         if (data.ok) {
-          endSessionResult.textContent = `Completed: Batch ${batchId} ? Session ${sessionId} marked ended on Teacher Portal.`;
-          endSessionResult.textContent += ' Email report sent.';
+          endSessionResult.textContent = `Completed: Batch ${batchId} · Session ${sessionId} marked ended on Teacher Portal · Email report sent.`;
           endSelectedSessionBtn.textContent = `Completed — Session ${sessionId} Ended + Email Sent`;
         } else {
-          endSessionResult.textContent = `Not completed: Batch ${batchId} ? Session ${sessionId} ? ${data.error || 'Review the message above.'}`;
+          endSessionResult.textContent = `Not completed: Batch ${batchId} · Session ${sessionId} · ${data.error || 'Review the message above.'}`;
         }
       } catch (err) {
         statusEl.className = 'status bad';
@@ -1201,6 +1281,7 @@
         const t = normalizeTarget(cfg.SESSION_FLOW_TARGET || cfg.FLOW_TARGET || 'stage');
         fillForm(mergeWithLastSaved(cfg, t));
         await refresh();
+        await loadLastFlowHistory();
         setInterval(refresh, 2000);
       } catch (err) {
         statusEl.className = 'status bad';

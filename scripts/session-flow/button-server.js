@@ -57,6 +57,7 @@ const CONFIG_KEYS = [
   'SESSION_FLOW_USE_NOW',
   'SESSION_FLOW_TIME_LABEL',
   'SESSION_FLOW_END_SESSION',
+  'SESSION_FLOW_STEPS',
   'SESSION_FLOW_TEACHER_PHONE',
   'TEACHER_PHONE',
   'SESSION_FLOW_LIVE_TEACHER_PHONE',
@@ -96,6 +97,7 @@ const DEFAULTS = {
   SESSION_FLOW_USE_NOW: '1',
   SESSION_FLOW_TIME_LABEL: '',
   SESSION_FLOW_END_SESSION: '0',
+  SESSION_FLOW_STEPS: 'admin,batch,teacher,student,meeting,mail',
   SESSION_FLOW_TEACHER_PHONE: '8817001132',
   TEACHER_PHONE: '8817001132',
   SESSION_FLOW_LIVE_TEACHER_PHONE: '8319779122',
@@ -470,6 +472,34 @@ function readRunDetails() {
   }
 }
 
+function historyFileForTarget(target) {
+  const normalized = resolveTarget({ target });
+  return path.join(root, 'reports', `session-flow-run-details-${normalized}.json`);
+}
+
+function saveTargetRunDetails(target, details) {
+  if (!details || !Object.keys(details).length) return;
+  fs.mkdirSync(path.join(root, 'reports'), { recursive: true });
+  fs.writeFileSync(historyFileForTarget(target), JSON.stringify(details, null, 2), 'utf8');
+}
+
+function readTargetRunDetails(target) {
+  const file = historyFileForTarget(target);
+  if (!fs.existsSync(file)) {
+    // One-time compatibility with the old single-history file. Never return a
+    // Production run on Stage (or the reverse) while target files are created.
+    const legacy = readRunDetails();
+    return legacy && resolveTarget({ target: legacy.target }) === resolveTarget({ target })
+      ? legacy
+      : {};
+  }
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
 async function runSessionFlow(form = {}) {
   const cleaned = sanitizeOverrides(form);
   if (Object.keys(cleaned).length) {
@@ -515,6 +545,7 @@ async function runSessionFlow(form = {}) {
     SESSION_FLOW_USE_NOW: cfg.SESSION_FLOW_USE_NOW || '1',
     SESSION_FLOW_TIME_LABEL: cfg.SESSION_FLOW_TIME_LABEL || '',
     SESSION_FLOW_END_SESSION: cfg.SESSION_FLOW_END_SESSION || '0',
+    SESSION_FLOW_STEPS: cfg.SESSION_FLOW_STEPS || 'admin,batch,teacher,student,meeting,mail',
     SESSION_FLOW_BATCH_NAME: cfg.SESSION_FLOW_BATCH_NAME || '',
     SESSION_FLOW_BATCH_ID: cfg.SESSION_FLOW_BATCH_ID || cfg.BATCH_ID || '',
     BATCH_ID: cfg.BATCH_ID || cfg.SESSION_FLOW_BATCH_ID || '',
@@ -568,6 +599,7 @@ async function runSessionFlow(form = {}) {
 
   const counts = parseCountsFromJunit();
   const details = readRunDetails();
+  saveTargetRunDetails(target, details);
   // Prefer Playwright exit + details.json — junit path can be empty on some reporters.
   const detailFailed = Number(details.failed || 0);
   const detailTotal = Number(details.total || 0);
@@ -607,6 +639,20 @@ async function runSessionFlow(form = {}) {
   }
 
   pushLog('2/2 Sending status email…');
+  const selectedSteps = new Set(String(flowEnv.SESSION_FLOW_STEPS || '').split(',').map((step) => step.trim()).filter(Boolean));
+  if (!selectedSteps.has('mail')) {
+    pushLog('Email skipped because Mail step is not selected.');
+    return {
+      ok: test.code === 0 && mergedCounts.failed === 0,
+      ...mergedCounts,
+      status,
+      emailSent: false,
+      batchId: details.batchId || '',
+      batchName: details.batchName || '',
+      sessionId: details.sessionId || '',
+      teacherPhone: details.teacherPhone || flowEnv.TEACHER_PHONE || '',
+    };
+  }
   const mail = await runCommand(
     nodeBin(),
     [path.join(root, 'scripts', 'session-flow', 'send-report-email.js')],
@@ -766,7 +812,7 @@ const server = http.createServer(async (req, res) => {
       const teacherPhone = target === 'prod'
         ? (cfg.SESSION_FLOW_LIVE_TEACHER_PHONE || loadLiveTestTeacherPhone())
         : (cfg.SESSION_FLOW_TEACHER_PHONE || cfg.TEACHER_PHONE || '');
-      pushLog(`Ending selected Teacher Portal session ? batch ${batchId} ? session ${sessionId}`);
+      pushLog(`Ending selected Teacher Portal session · batch ${batchId} · session ${sessionId}`);
       const result = await runCommand(nodeBin(), [path.join(root, 'scripts', 'session-flow', 'end-teacher-session.js')], {
         SESSION_FLOW_TARGET: target,
         FLOW_TARGET: target,
@@ -798,7 +844,7 @@ const server = http.createServer(async (req, res) => {
         teacherPhone,
         target,
       });
-      pushLog(`Session ended ? sending status email ? batch ${batchId} ? session ${sessionId}`);
+      pushLog(`Session ended · sending status email · batch ${batchId} · session ${sessionId}`);
       const mail = await runCommand(nodeBin(), [path.join(root, 'scripts', 'session-flow', 'send-end-session-email.js')], {
         SESSION_FLOW_EMAIL_TO: cfg.SESSION_FLOW_EMAIL_TO || cfg.EMAIL_TO,
         EMAIL_TO: cfg.EMAIL_TO || cfg.SESSION_FLOW_EMAIL_TO,
@@ -816,6 +862,47 @@ const server = http.createServer(async (req, res) => {
         ok: emailSent,
         emailSent,
         error: emailSent ? null : String(mail.stderr || mail.stdout || 'End-session email failed.').slice(-600),
+      });
+    } catch (err) {
+      return sendJson(res, 500, { ok: false, error: String(err && err.message ? err.message : err) });
+    }
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/history/latest') {
+    const target = resolveTarget({ target: url.searchParams.get('target') || 'stage' });
+    const details = readTargetRunDetails(target);
+    if (!details || !Object.keys(details).length) {
+      return sendJson(res, 404, { ok: false, error: `No completed ${target === 'prod' ? 'Production' : 'Stage'} Session Flow report found yet.` });
+    }
+    return sendJson(res, 200, { ok: true, target, details });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/email-last') {
+    try {
+      const body = await readBody(req);
+      const target = resolveTarget({ target: body.target || 'stage' });
+      const details = readTargetRunDetails(target);
+      if (!details || !Object.keys(details).length) {
+        return sendJson(res, 404, { ok: false, error: `No completed ${target === 'prod' ? 'Production' : 'Stage'} Session Flow report found yet.` });
+      }
+      const cfg = getConfig();
+      pushLog(`Sending last flow email; batch ${details.batchId || '-'}; session ${details.sessionId || '-'}`);
+      const mail = await runCommand(nodeBin(), [path.join(root, 'scripts', 'session-flow', 'send-report-email.js')], {
+        SESSION_FLOW_EMAIL_TO: cfg.SESSION_FLOW_EMAIL_TO || cfg.EMAIL_TO,
+        EMAIL_TO: cfg.EMAIL_TO || cfg.SESSION_FLOW_EMAIL_TO,
+        SESSION_FLOW_EXTRA_LINKS: cfg.SESSION_FLOW_EXTRA_LINKS || '',
+        SESSION_FLOW_TARGET: details.target || target,
+        SESSION_FLOW_STATUS: details.status || 'UNKNOWN',
+        BUILD_NUMBER: 'last-flow-report',
+        BUILD_URL: `http://127.0.0.1:${PORT}/`,
+        SMTP_TLS_REJECT_UNAUTHORIZED: 'false',
+        NODE_OPTIONS: [process.env.NODE_OPTIONS, '--use-system-ca'].filter(Boolean).join(' '),
+      });
+      const emailSent = mail.code === 0;
+      pushLog(emailSent ? 'Last flow email: sent' : 'Last flow email: failed');
+      return sendJson(res, emailSent ? 200 : 500, {
+        ok: emailSent, emailSent, details,
+        error: emailSent ? null : String(mail.stderr || mail.stdout || 'Last flow email failed.').slice(0, 400),
       });
     } catch (err) {
       return sendJson(res, 500, { ok: false, error: String(err && err.message ? err.message : err) });
