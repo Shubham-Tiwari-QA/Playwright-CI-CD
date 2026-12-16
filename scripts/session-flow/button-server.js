@@ -472,6 +472,34 @@ function readRunDetails() {
   }
 }
 
+function historyFileForTarget(target) {
+  const normalized = resolveTarget({ target });
+  return path.join(root, 'reports', `session-flow-run-details-${normalized}.json`);
+}
+
+function saveTargetRunDetails(target, details) {
+  if (!details || !Object.keys(details).length) return;
+  fs.mkdirSync(path.join(root, 'reports'), { recursive: true });
+  fs.writeFileSync(historyFileForTarget(target), JSON.stringify(details, null, 2), 'utf8');
+}
+
+function readTargetRunDetails(target) {
+  const file = historyFileForTarget(target);
+  if (!fs.existsSync(file)) {
+    // One-time compatibility with the old single-history file. Never return a
+    // Production run on Stage (or the reverse) while target files are created.
+    const legacy = readRunDetails();
+    return legacy && resolveTarget({ target: legacy.target }) === resolveTarget({ target })
+      ? legacy
+      : {};
+  }
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
 async function runSessionFlow(form = {}) {
   const cleaned = sanitizeOverrides(form);
   if (Object.keys(cleaned).length) {
@@ -571,6 +599,7 @@ async function runSessionFlow(form = {}) {
 
   const counts = parseCountsFromJunit();
   const details = readRunDetails();
+  saveTargetRunDetails(target, details);
   // Prefer Playwright exit + details.json — junit path can be empty on some reporters.
   const detailFailed = Number(details.failed || 0);
   const detailTotal = Number(details.total || 0);
@@ -840,18 +869,21 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/history/latest') {
-    const details = readRunDetails();
+    const target = resolveTarget({ target: url.searchParams.get('target') || 'stage' });
+    const details = readTargetRunDetails(target);
     if (!details || !Object.keys(details).length) {
-      return sendJson(res, 404, { ok: false, error: 'No completed Session Flow report found yet.' });
+      return sendJson(res, 404, { ok: false, error: `No completed ${target === 'prod' ? 'Production' : 'Stage'} Session Flow report found yet.` });
     }
-    return sendJson(res, 200, { ok: true, details });
+    return sendJson(res, 200, { ok: true, target, details });
   }
 
   if (req.method === 'POST' && url.pathname === '/api/email-last') {
     try {
-      const details = readRunDetails();
+      const body = await readBody(req);
+      const target = resolveTarget({ target: body.target || 'stage' });
+      const details = readTargetRunDetails(target);
       if (!details || !Object.keys(details).length) {
-        return sendJson(res, 404, { ok: false, error: 'No completed Session Flow report found yet.' });
+        return sendJson(res, 404, { ok: false, error: `No completed ${target === 'prod' ? 'Production' : 'Stage'} Session Flow report found yet.` });
       }
       const cfg = getConfig();
       pushLog(`Sending last flow email; batch ${details.batchId || '-'}; session ${details.sessionId || '-'}`);
@@ -859,7 +891,7 @@ const server = http.createServer(async (req, res) => {
         SESSION_FLOW_EMAIL_TO: cfg.SESSION_FLOW_EMAIL_TO || cfg.EMAIL_TO,
         EMAIL_TO: cfg.EMAIL_TO || cfg.SESSION_FLOW_EMAIL_TO,
         SESSION_FLOW_EXTRA_LINKS: cfg.SESSION_FLOW_EXTRA_LINKS || '',
-        SESSION_FLOW_TARGET: details.target || cfg.SESSION_FLOW_TARGET || 'stage',
+        SESSION_FLOW_TARGET: details.target || target,
         SESSION_FLOW_STATUS: details.status || 'UNKNOWN',
         BUILD_NUMBER: 'last-flow-report',
         BUILD_URL: `http://127.0.0.1:${PORT}/`,

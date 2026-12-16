@@ -773,6 +773,14 @@
           : 'Stage tab · is tab ki apni saved details';
     }
 
+    // Keep Stage and Production history separate when switching tabs.
+    // loadLastFlowHistory is declared below and is available here at click time.
+    const originalSwitchTarget = switchTarget;
+    switchTarget = function(nextTarget) {
+      originalSwitchTarget(nextTarget);
+      loadLastFlowHistory();
+    };
+
     function normalizeEmail(value) {
       return String(value || '').trim().toLowerCase();
     }
@@ -1144,10 +1152,10 @@
 
     async function loadLastFlowHistory() {
       try {
-        const data = await api('/api/history/latest');
+        const data = await api('/api/history/latest?target=' + encodeURIComponent(currentTarget()));
         paintLastFlow(data.details);
       } catch (err) {
-        lastFlowHistory.textContent = 'No last flow available yet.';
+        lastFlowHistory.textContent = 'No saved ' + targetLabel(currentTarget()) + ' flow available yet.';
       }
     }
 
@@ -1195,7 +1203,7 @@
         setBusy(true);
         statusEl.className = 'status run';
         statusEl.textContent = 'Sending last flow report...';
-        const data = await api('/api/email-last', { method: 'POST', body: JSON.stringify({}) });
+        const data = await api('/api/email-last', { method: 'POST', body: JSON.stringify({ target: currentTarget() }) });
         paintLastFlow(data.details);
         statusEl.className = 'status ok';
         statusEl.textContent = 'Last flow report sent successfully.';
