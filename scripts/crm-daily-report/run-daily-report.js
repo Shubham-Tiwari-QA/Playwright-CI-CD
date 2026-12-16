@@ -16,7 +16,8 @@ const { sendLeadReport } = require('./email');
 
 function parseArgs(argv) {
   return {
-    force: argv.includes('--force'),
+    // Always send email unless --dry-run. --force kept for compatibility.
+    force: true,
     dryRun: argv.includes('--dry-run'),
   };
 }

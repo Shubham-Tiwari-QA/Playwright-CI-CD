@@ -50,7 +50,8 @@ function loadConfig() {
       secure: smtpPort === 465,
       user: required('SMTP_USER'),
       pass: required('SMTP_PASS'),
-      // email.js auto-falls back if antivirus SSL scan breaks verify.
+      // Default true; email.js auto-falls back if antivirus SSL scan breaks verify.
+      // Set SMTP_TLS_REJECT_UNAUTHORIZED=false to skip strict verify always.
       rejectUnauthorized: optional('SMTP_TLS_REJECT_UNAUTHORIZED').toLowerCase() !== 'false',
     },
     retries: {

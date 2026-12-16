@@ -23,7 +23,7 @@ if (-not (Test-Path $Runner)) {
 }
 
 if (-not (Test-Path $EnvFile)) {
-  throw ".env not found at $EnvFile - configure credentials before scheduling."
+  throw ".env not found at $EnvFile — configure credentials before scheduling."
 }
 
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
@@ -45,8 +45,7 @@ $Settings = New-ScheduledTaskSettingsSet `
 
 # Run whether user is logged on or not requires a password prompt interactively.
 # Interactive token is enough for local Node + headless Chromium on this workstation.
-# Highest needs elevation; Limited works for interactive user daily runs.
-$Principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
+$Principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Highest
 
 Register-ScheduledTask `
   -TaskName $TaskName `
@@ -54,7 +53,7 @@ Register-ScheduledTask `
   -Trigger $Trigger `
   -Settings $Settings `
   -Principal $Principal `
-  -Description 'Daily CRM lead report via npm crm:report path (Chrome + detailed HTML email) at 6:00 PM IST. Retries on failure; StartWhenAvailable catches missed runs.' `
+  -Description 'Headless Chrome CRM lead fetch + Nodemailer daily email at 6:00 PM IST. Always emails. Retries on failure; StartWhenAvailable catches missed runs.' `
   -Force | Out-Null
 
 # Explicitly enable missed-task catch-up via schtasks XML-compatible settings already set
