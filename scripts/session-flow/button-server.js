@@ -839,6 +839,44 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  if (req.method === 'GET' && url.pathname === '/api/history/latest') {
+    const details = readRunDetails();
+    if (!details || !Object.keys(details).length) {
+      return sendJson(res, 404, { ok: false, error: 'No completed Session Flow report found yet.' });
+    }
+    return sendJson(res, 200, { ok: true, details });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/email-last') {
+    try {
+      const details = readRunDetails();
+      if (!details || !Object.keys(details).length) {
+        return sendJson(res, 404, { ok: false, error: 'No completed Session Flow report found yet.' });
+      }
+      const cfg = getConfig();
+      pushLog(`Sending last flow email; batch ${details.batchId || '-'}; session ${details.sessionId || '-'}`);
+      const mail = await runCommand(nodeBin(), [path.join(root, 'scripts', 'session-flow', 'send-report-email.js')], {
+        SESSION_FLOW_EMAIL_TO: cfg.SESSION_FLOW_EMAIL_TO || cfg.EMAIL_TO,
+        EMAIL_TO: cfg.EMAIL_TO || cfg.SESSION_FLOW_EMAIL_TO,
+        SESSION_FLOW_EXTRA_LINKS: cfg.SESSION_FLOW_EXTRA_LINKS || '',
+        SESSION_FLOW_TARGET: details.target || cfg.SESSION_FLOW_TARGET || 'stage',
+        SESSION_FLOW_STATUS: details.status || 'UNKNOWN',
+        BUILD_NUMBER: 'last-flow-report',
+        BUILD_URL: `http://127.0.0.1:${PORT}/`,
+        SMTP_TLS_REJECT_UNAUTHORIZED: 'false',
+        NODE_OPTIONS: [process.env.NODE_OPTIONS, '--use-system-ca'].filter(Boolean).join(' '),
+      });
+      const emailSent = mail.code === 0;
+      pushLog(emailSent ? 'Last flow email: sent' : 'Last flow email: failed');
+      return sendJson(res, emailSent ? 200 : 500, {
+        ok: emailSent, emailSent, details,
+        error: emailSent ? null : String(mail.stderr || mail.stdout || 'Last flow email failed.').slice(0, 400),
+      });
+    } catch (err) {
+      return sendJson(res, 500, { ok: false, error: String(err && err.message ? err.message : err) });
+    }
+  }
+
   if (req.method === 'POST' && url.pathname === '/api/email') {
     try {
       const body = await readBody(req);

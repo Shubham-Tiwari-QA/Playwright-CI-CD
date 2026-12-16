@@ -475,6 +475,11 @@
         <button id="mailBtn" type="button">Send mail only</button>
         <button id="runBtn" type="button">Run Full Flow + Mail</button>
       </div>
+      <div class="workflow-actions" style="margin:12px 0 0;">
+        <button id="lastFlowBtn" type="button">View last flow history</button>
+        <button id="sendLastFlowMailBtn" type="button" style="background:#0f766e;">Send last flow report</button>
+      </div>
+      <div id="lastFlowHistory" class="email-hint" style="margin-top:10px;white-space:pre-wrap;">Last flow history loading...</div>
 
       <details class="section" style="margin-top:16px;">
         <summary>Teacher Portal — End a Selected Session</summary>
@@ -582,6 +587,9 @@
     const endSessionId = document.getElementById('endSessionId');
     const endSelectedSessionBtn = document.getElementById('endSelectedSessionBtn');
     const endSessionResult = document.getElementById('endSessionResult');
+    const lastFlowBtn = document.getElementById('lastFlowBtn');
+    const sendLastFlowMailBtn = document.getElementById('sendLastFlowMailBtn');
+    const lastFlowHistory = document.getElementById('lastFlowHistory');
     const workflowSteps = Array.from(document.querySelectorAll('.workflow-step'));
     const selectAllSteps = document.getElementById('selectAllSteps');
     const clearAllSteps = document.getElementById('clearAllSteps');
@@ -1068,6 +1076,8 @@
       runBtn.disabled = busy;
       saveBtn.disabled = busy;
       mailBtn.disabled = busy;
+      lastFlowBtn.disabled = busy;
+      sendLastFlowMailBtn.disabled = busy;
     }
 
     function paintStatus(s) {
@@ -1120,6 +1130,27 @@
       paintStatus(s);
     }
 
+    function paintLastFlow(details) {
+      const steps = Array.isArray(details.steps) ? details.steps.map((step) => `${step.status || '-'}: ${step.title || '-'}`).join(' | ') : '';
+      lastFlowHistory.textContent = [
+        `Last flow: ${details.status || '-'}`,
+        `Environment: ${details.target || '-'}`,
+        `Batch: ${details.batchId || '-'}  |  Session: ${details.sessionId || '-'}`,
+        `Teacher: ${details.teacherPhone || '-'}`,
+        `Completed: ${details.duration || '-'}`,
+        steps ? `Steps: ${steps}` : '',
+      ].filter(Boolean).join('\n');
+    }
+
+    async function loadLastFlowHistory() {
+      try {
+        const data = await api('/api/history/latest');
+        paintLastFlow(data.details);
+      } catch (err) {
+        lastFlowHistory.textContent = 'No last flow available yet.';
+      }
+    }
+
     saveBtn.addEventListener('click', async () => {
       try {
         const form = formData();
@@ -1155,6 +1186,24 @@
       } finally {
         setBusy(false);
         refresh();
+      }
+    });
+
+    lastFlowBtn.addEventListener('click', loadLastFlowHistory);
+    sendLastFlowMailBtn.addEventListener('click', async () => {
+      try {
+        setBusy(true);
+        statusEl.className = 'status run';
+        statusEl.textContent = 'Sending last flow report...';
+        const data = await api('/api/email-last', { method: 'POST', body: JSON.stringify({}) });
+        paintLastFlow(data.details);
+        statusEl.className = 'status ok';
+        statusEl.textContent = 'Last flow report sent successfully.';
+      } catch (err) {
+        statusEl.className = 'status bad';
+        statusEl.textContent = String(err.message || err);
+      } finally {
+        setBusy(false);
       }
     });
 
@@ -1224,6 +1273,7 @@
         const t = normalizeTarget(cfg.SESSION_FLOW_TARGET || cfg.FLOW_TARGET || 'stage');
         fillForm(mergeWithLastSaved(cfg, t));
         await refresh();
+        await loadLastFlowHistory();
         setInterval(refresh, 2000);
       } catch (err) {
         statusEl.className = 'status bad';
