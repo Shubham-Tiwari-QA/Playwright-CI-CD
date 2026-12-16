@@ -799,12 +799,14 @@ const server = http.createServer(async (req, res) => {
         target,
       });
       pushLog(`Session ended ? sending status email ? batch ${batchId} ? session ${sessionId}`);
-      const mail = await runCommand(nodeBin(), [path.join(root, 'scripts', 'session-flow', 'send-report-email.js')], {
+      const mail = await runCommand(nodeBin(), [path.join(root, 'scripts', 'session-flow', 'send-end-session-email.js')], {
         SESSION_FLOW_EMAIL_TO: cfg.SESSION_FLOW_EMAIL_TO || cfg.EMAIL_TO,
         EMAIL_TO: cfg.EMAIL_TO || cfg.SESSION_FLOW_EMAIL_TO,
-        SESSION_FLOW_STATUS: 'SUCCESS',
-        BUILD_NUMBER: 'local-end-session',
-        BUILD_URL: `http://127.0.0.1:${PORT}/`,
+        SESSION_FLOW_END_BATCH_ID: batchId,
+        SESSION_FLOW_END_SESSION_ID: sessionId,
+        SESSION_FLOW_TEACHER_PHONE: teacherPhone,
+        TEACHER_PHONE: teacherPhone,
+        SESSION_FLOW_TARGET: target,
         SMTP_TLS_REJECT_UNAUTHORIZED: 'false',
         NODE_OPTIONS: [process.env.NODE_OPTIONS, '--use-system-ca'].filter(Boolean).join(' '),
       });
