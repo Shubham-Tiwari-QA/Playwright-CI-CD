@@ -57,6 +57,7 @@ const CONFIG_KEYS = [
   'SESSION_FLOW_USE_NOW',
   'SESSION_FLOW_TIME_LABEL',
   'SESSION_FLOW_END_SESSION',
+  'SESSION_FLOW_STEPS',
   'SESSION_FLOW_TEACHER_PHONE',
   'TEACHER_PHONE',
   'SESSION_FLOW_LIVE_TEACHER_PHONE',
@@ -96,6 +97,7 @@ const DEFAULTS = {
   SESSION_FLOW_USE_NOW: '1',
   SESSION_FLOW_TIME_LABEL: '',
   SESSION_FLOW_END_SESSION: '0',
+  SESSION_FLOW_STEPS: 'admin,batch,teacher,student,meeting,mail',
   SESSION_FLOW_TEACHER_PHONE: '8817001132',
   TEACHER_PHONE: '8817001132',
   SESSION_FLOW_LIVE_TEACHER_PHONE: '8319779122',
@@ -515,6 +517,7 @@ async function runSessionFlow(form = {}) {
     SESSION_FLOW_USE_NOW: cfg.SESSION_FLOW_USE_NOW || '1',
     SESSION_FLOW_TIME_LABEL: cfg.SESSION_FLOW_TIME_LABEL || '',
     SESSION_FLOW_END_SESSION: cfg.SESSION_FLOW_END_SESSION || '0',
+    SESSION_FLOW_STEPS: cfg.SESSION_FLOW_STEPS || 'admin,batch,teacher,student,meeting,mail',
     SESSION_FLOW_BATCH_NAME: cfg.SESSION_FLOW_BATCH_NAME || '',
     SESSION_FLOW_BATCH_ID: cfg.SESSION_FLOW_BATCH_ID || cfg.BATCH_ID || '',
     BATCH_ID: cfg.BATCH_ID || cfg.SESSION_FLOW_BATCH_ID || '',
@@ -607,6 +610,20 @@ async function runSessionFlow(form = {}) {
   }
 
   pushLog('2/2 Sending status email…');
+  const selectedSteps = new Set(String(flowEnv.SESSION_FLOW_STEPS || '').split(',').map((step) => step.trim()).filter(Boolean));
+  if (!selectedSteps.has('mail')) {
+    pushLog('Email skipped because Mail step is not selected.');
+    return {
+      ok: test.code === 0 && mergedCounts.failed === 0,
+      ...mergedCounts,
+      status,
+      emailSent: false,
+      batchId: details.batchId || '',
+      batchName: details.batchName || '',
+      sessionId: details.sessionId || '',
+      teacherPhone: details.teacherPhone || flowEnv.TEACHER_PHONE || '',
+    };
+  }
   const mail = await runCommand(
     nodeBin(),
     [path.join(root, 'scripts', 'session-flow', 'send-report-email.js')],

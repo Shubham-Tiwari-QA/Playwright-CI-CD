@@ -334,6 +334,8 @@ test.describe(`${config.isProd ? 'Live' : 'Stagelearn'} session edit → attenda
     const steps = [];
     const startedAt = Date.now();
     let finalStatus = 'FAILURE';
+    const wants = (step) => config.workflowSteps.has(step);
+    const needsTeacherPortal = wants('teacher') || wants('student') || wants('meeting');
 
     const noteStep = (title, status, detail = '') => {
       steps.push({ title, status, detail });
@@ -350,7 +352,7 @@ test.describe(`${config.isProd ? 'Live' : 'Stagelearn'} session edit → attenda
         console.log('Cleared Stagelearn cookies and browser storage for this automation run.');
       });
 
-      await test.step('Admin: pick available batch and set session to today/now', async () => {
+      if (wants('admin') || wants('batch') || needsTeacherPortal) await test.step('Admin: pick available batch and set session to today/now', async () => {
         const admin = new StagelearnAdminSessionPage(page, config);
         await admin.login();
         noteStep(
@@ -359,14 +361,16 @@ test.describe(`${config.isProd ? 'Live' : 'Stagelearn'} session edit → attenda
           config.email
         );
 
-        const resolved = await admin.editSessionFlow();
+        const resolved = wants('batch')
+          ? await admin.editSessionFlow()
+          : { batchId, sessionId, batchName, teacherPhone };
         batchId = resolved.batchId || batchId;
         sessionId = resolved.sessionId || sessionId;
         batchName = resolved.batchName || batchName;
         // Stage: always continue with the teacher assigned to the batch whose
         // session was just updated. Never fall back to an unrelated configured
         // teacher when the batch page does not expose an assigned phone.
-        if (!config.forceTestTeacher) {
+        if (wants('batch') && !config.forceTestTeacher) {
           if (!resolved.teacherPhone) {
             throw new Error(
               `Could not identify the assigned teacher for batch ${batchId || batchName || '(auto-selected)'}.`
@@ -383,7 +387,12 @@ test.describe(`${config.isProd ? 'Live' : 'Stagelearn'} session edit → attenda
           );
         }
 
-        expect(sessionId, 'Session id should resolve after edit').toBeTruthy();
+        if (wants('batch')) {
+          expect(sessionId, 'Session id should resolve after edit').toBeTruthy();
+        }
+        if (!wants('batch') && needsTeacherPortal && (!batchId || !sessionId)) {
+          throw new Error('For teacher, student, or meeting-only runs, enter Batch ID and Session ID first.');
+        }
         noteStep(
           'Auto-picked batch + opened Manage',
           'PASS',
@@ -402,6 +411,7 @@ test.describe(`${config.isProd ? 'Live' : 'Stagelearn'} session edit → attenda
         );
       });
 
+      if (needsTeacherPortal) {
       const teacherContext = await browser.newContext({
         ignoreHTTPSErrors: true,
         ...(config.httpCredentials
@@ -440,19 +450,19 @@ test.describe(`${config.isProd ? 'Live' : 'Stagelearn'} session edit → attenda
           await captureStep(teacherPage, testInfo, `teacher-batch-${batchId}`);
         });
 
-        await test.step('Mark teacher attendance', async () => {
+        if (wants('teacher')) await test.step('Mark teacher attendance', async () => {
           await dismissSweetOverlay(teacherPage);
           await markTeacherAttendance(teacherPage, sessionId, testInfo);
           noteStep('Teacher attendance', 'PASS', `session ${sessionId}`);
-        });
+        }); else noteStep('Teacher attendance', 'SKIPPED', 'Not selected');
 
-        await test.step('Mark student attendance', async () => {
+        if (wants('student')) await test.step('Mark student attendance', async () => {
           await dismissSweetOverlay(teacherPage);
           await markStudentAttendance(teacherPage, sessionId, testInfo);
           noteStep('Student attendance saved', 'PASS', `session ${sessionId}`);
-        });
+        }); else noteStep('Student attendance', 'SKIPPED', 'Not selected');
 
-        await test.step('Create Meeting (admin fallback if missing)', async () => {
+        if (wants('meeting')) await test.step('Create Meeting (admin fallback if missing)', async () => {
           await dismissSweetOverlay(teacherPage);
           if (!teacherPage.url().includes(`/teacher/batch/${batchId}`)) {
             await teacherPage.goto(`${teacherBase}/batch/${batchId}`, {
@@ -468,7 +478,7 @@ test.describe(`${config.isProd ? 'Live' : 'Stagelearn'} session edit → attenda
             'PASS',
             `session ${sessionId}`
           );
-        });
+        }); else noteStep('Create Meeting', 'SKIPPED', 'Not selected');
 
         if (config.endSession) {
           await test.step('End session on Teacher Portal', async () => {
@@ -482,6 +492,9 @@ test.describe(`${config.isProd ? 'Live' : 'Stagelearn'} session edit → attenda
         finalStatus = 'SUCCESS';
       } finally {
         await teacherContext.close();
+      }
+      } else {
+        noteStep('Teacher portal actions', 'SKIPPED', 'No teacher, student, or meeting step selected');
       }
     } catch (err) {
       finalStatus = 'FAILURE';

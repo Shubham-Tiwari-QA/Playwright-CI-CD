@@ -119,6 +119,10 @@ function loadSessionFlowConfig() {
     : '';
 
   const autoPickBatch = env('SESSION_FLOW_AUTO_BATCH', '1') !== '0';
+  const workflowSteps = new Set(
+    env('SESSION_FLOW_STEPS', 'admin,batch,teacher,student,meeting,mail')
+      .split(',').map((step) => step.trim().toLowerCase()).filter(Boolean)
+  );
   const useCurrentDateTime = env('SESSION_FLOW_USE_NOW', '1') !== '0';
   const running = resolveRunningDateTime();
   const selectedTimeLabel = env('SESSION_FLOW_TIME_LABEL', '');
@@ -179,6 +183,7 @@ function loadSessionFlowConfig() {
     httpCredentials,
     rememberMe: env('STAGELEARN_REMEMBER_ME', '1') !== '0',
     autoPickBatch,
+    workflowSteps,
     batchName: env('SESSION_FLOW_BATCH_NAME'),
     batchId: env('BATCH_ID', env('SESSION_FLOW_BATCH_ID')),
     sessionId: env('SESSION_ID', env('SESSION_FLOW_SESSION_ID')),
@@ -220,7 +225,7 @@ function assertSessionFlowConfig(config) {
         : 'STAGELEARN_ADMIN_PASSWORD'
     );
   }
-  if (!config.autoPickBatch && !config.batchName && !config.batchId) {
+  if (config.workflowSteps.has('batch') && !config.autoPickBatch && !config.batchName && !config.batchId) {
     missing.push('SESSION_FLOW_BATCH_NAME or BATCH_ID (or set SESSION_FLOW_AUTO_BATCH=1)');
   }
   if (!config.teacherPhone) missing.push('SESSION_FLOW_TEACHER_PHONE / LIVE test teacher phone');
