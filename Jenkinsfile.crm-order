@@ -1,0 +1,379 @@
+pipeline {
+  agent {
+    node {
+      label 'built-in'
+      // Dedicated job workspace — never reuse the local E:\\ClassMonitor-Automation folder.
+      customWorkspace 'C:/Jenkins/workspaces/ClassMonitor-CRM-Order-CI'
+    }
+  }
+
+  // Schedule / CRM_ORDER_EMAIL_TO can also be set on the Jenkins job UI.
+  // Keep a parameter here so Build with Parameters always has a recipient.
+  parameters {
+    string(
+      name: 'CRM_ORDER_EMAIL_TO',
+      defaultValue: 'shubham@classmonitor.com',
+      description: 'Email for CRM→Stagelearn order report (HTML ZIP attached on build complete)'
+    )
+    string(
+      name: 'CRM_ORDER_GIT_BRANCH',
+      defaultValue: 'feature/crm-sale-to-stagelearn-order',
+      description: 'Git branch that contains the CRM→Stagelearn e2e flow'
+    )
+  }
+
+  options {
+    timestamps()
+    disableConcurrentBuilds()
+    skipDefaultCheckout()
+    buildDiscarder(logRotator(numToKeepStr: '20', artifactNumToKeepStr: '20'))
+    timeout(time: 60, unit: 'MINUTES')
+  }
+
+  environment {
+    CI = 'true'
+    NODE_OPTIONS = '--use-system-ca'
+    PLAYWRIGHT_CHANNEL = 'chrome'
+    PLAYWRIGHT_BROWSERS_PATH = 'C:\\Users\\DELL\\AppData\\Local\\ms-playwright'
+    PLAYWRIGHT_HTML_REPORT = 'playwright-report-crm-order'
+    PLAYWRIGHT_JSON_OUTPUT = 'playwright-report-crm-order\\results.json'
+    PLAYWRIGHT_JUNIT_OUTPUT = 'playwright-report-crm-order\\junit.xml'
+    PLAYWRIGHT_OUTPUT_DIR = 'test-results-crm-order'
+    PLAYWRIGHT_VIDEO = 'off'
+    GIT_CONFIG_COUNT = '1'
+    GIT_CONFIG_KEY_0 = 'http.sslBackend'
+    GIT_CONFIG_VALUE_0 = 'schannel'
+  }
+
+  stages {
+    stage('Clean workspace') {
+      steps {
+        cleanWs(deleteDirs: true, notFailBuild: true)
+      }
+    }
+
+    stage('Checkout GitHub') {
+      steps {
+        checkout([
+          $class: 'GitSCM',
+          branches: [[name: "*/${params.CRM_ORDER_GIT_BRANCH ?: 'feature/crm-sale-to-stagelearn-order'}"]],
+          extensions: [
+            [$class: 'CleanBeforeCheckout'],
+            [$class: 'CloneOption', shallow: false, noTags: false, timeout: 20]
+          ],
+          userRemoteConfigs: [[
+            url: 'https://github.com/Shubham-Tiwari-QA/Playwright-CI-CD.git'
+          ]]
+        ])
+        script {
+          env.GIT_COMMIT_FULL = bat(
+            script: '@echo off && git rev-parse HEAD',
+            returnStdout: true
+          ).trim()
+          env.GIT_COMMIT_SHORT = bat(
+            script: '@echo off && git rev-parse --short HEAD',
+            returnStdout: true
+          ).trim()
+          env.GIT_BRANCH_NAME = bat(
+            script: '@echo off && git rev-parse --abbrev-ref HEAD',
+            returnStdout: true
+          ).trim()
+          if (!env.GIT_BRANCH_NAME || env.GIT_BRANCH_NAME == 'HEAD') {
+            env.GIT_BRANCH_NAME = params.CRM_ORDER_GIT_BRANCH ?: 'feature/crm-sale-to-stagelearn-order'
+          }
+          echo "Building branch=${env.GIT_BRANCH_NAME} commit=${env.GIT_COMMIT_SHORT}"
+        }
+      }
+    }
+
+    stage('Verify Node npm Git') {
+      steps {
+        bat '''
+          @echo off
+          echo === Node ===
+          where node
+          node -v
+          echo === npm ===
+          where npm
+          npm -v
+          echo === Git ===
+          where git
+          git --version
+          echo === Chrome channel ===
+          echo PLAYWRIGHT_CHANNEL=%PLAYWRIGHT_CHANNEL%
+        '''
+      }
+    }
+
+    stage('Install dependencies') {
+      steps {
+        bat 'npm ci'
+      }
+    }
+
+    stage('Load local .env into workspace') {
+      steps {
+        bat '''
+          @echo off
+          if exist "E:\\ClassMonitor-Automation\\.env" (
+            copy /Y "E:\\ClassMonitor-Automation\\.env" ".env" >nul
+            echo Copied local .env into Jenkins workspace for DEVCRM/Stagelearn/SMTP secrets.
+          ) else (
+            echo WARNING: E:\\ClassMonitor-Automation\\.env not found. Set DEVCRM_* STAGELEARN_* SMTP_* in Jenkins env.
+          )
+        '''
+      }
+    }
+
+    stage('Run CRM sale → Stagelearn order') {
+      steps {
+        catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
+          bat '''
+            @echo off
+            set CI=true
+            set PLAYWRIGHT_CHANNEL=chrome
+            set PLAYWRIGHT_VIDEO=off
+            set PLAYWRIGHT_BROWSERS_PATH=%PLAYWRIGHT_BROWSERS_PATH%
+            set PLAYWRIGHT_HTML_REPORT=%PLAYWRIGHT_HTML_REPORT%
+            set PLAYWRIGHT_JSON_OUTPUT=%PLAYWRIGHT_JSON_OUTPUT%
+            set PLAYWRIGHT_JUNIT_OUTPUT=%PLAYWRIGHT_JUNIT_OUTPUT%
+            set PLAYWRIGHT_OUTPUT_DIR=%PLAYWRIGHT_OUTPUT_DIR%
+            REM Runs tests/crm-order: env smoke + serial CRM→Stagelearn cases (bigger report).
+            call npm run test:crm-order
+          '''
+        }
+      }
+    }
+  }
+
+  post {
+    always {
+      script {
+        def stats = [
+          total  : 0,
+          passed : 0,
+          failed : 0,
+          skipped: 0,
+          percent: '0.00',
+          failedDetails: 'None'
+        ]
+
+        try {
+          def junitPath = ['playwright-report-crm-order/junit.xml', 'playwright-report-crm-order\\junit.xml'].find { fileExists(it) }
+          if (junitPath) {
+            def parsed = parseJUnitStats(readFile(junitPath))
+            stats.passed = parsed.passed
+            stats.failed = parsed.failed
+            stats.skipped = parsed.skipped
+            stats.total = parsed.total
+          } else {
+            echo 'No crm-order junit.xml found for summary counts'
+          }
+        } catch (err) {
+          echo "Unable to parse CRM-order report stats: ${err}"
+        }
+
+        if (stats.total > 0) {
+          stats.percent = String.format('%.2f', (stats.passed * 100.0) / stats.total)
+        }
+
+        env.CRM_ORDER_TOTAL = "${stats.total}"
+        env.CRM_ORDER_PASSED = "${stats.passed}"
+        env.CRM_ORDER_FAILED = "${stats.failed}"
+        env.CRM_ORDER_SKIPPED = "${stats.skipped}"
+        env.CRM_ORDER_PASS_PCT = stats.percent
+        env.CRM_ORDER_FAILED_DETAILS = stats.failedDetails
+        env.CRM_ORDER_IST_TIME = new Date().format("yyyy-MM-dd HH:mm:ss 'IST'", TimeZone.getTimeZone('Asia/Kolkata'))
+
+        def seconds = ((currentBuild.duration ?: 0) / 1000) as int
+        env.CRM_ORDER_DURATION = String.format('%dm %ds', (seconds / 60) as int, seconds % 60)
+
+        def cause = currentBuild.getBuildCauses()?.collect { it.shortDescription }?.join('; ')
+        env.CRM_ORDER_CAUSE = cause ?: 'Unknown'
+
+        // Lead phone from workspace .env (digits only display) — never print passwords.
+        def leadPhone = ''
+        try {
+          if (fileExists('.env')) {
+            def envText = readFile('.env')
+            def m = (envText =~ /(?m)^DEVCRM_LEAD_PHONE=(.*)$/)
+            if (m.find()) {
+              leadPhone = m.group(1).trim()
+            }
+          }
+        } catch (err) {
+          echo "Could not read DEVCRM_LEAD_PHONE for summary: ${err}"
+        }
+        env.CRM_ORDER_LEAD_PHONE = leadPhone
+
+        echo "========================================"
+        echo "CRM Sale → Stagelearn Order Results"
+        echo "Total:   ${env.CRM_ORDER_TOTAL}"
+        echo "Passed:  ${env.CRM_ORDER_PASSED}"
+        echo "Failed:  ${env.CRM_ORDER_FAILED}"
+        echo "Skipped: ${env.CRM_ORDER_SKIPPED}"
+        echo "Pass %:  ${env.CRM_ORDER_PASS_PCT}"
+        echo "Phone:   ${env.CRM_ORDER_LEAD_PHONE}"
+        echo "========================================"
+
+        writeFile file: 'reports/crm-order-execution-summary.txt', text: """ClassMonitor CRM Sale → Stagelearn Order CI
+Job: ClassMonitor-CRM-Order-CI
+Build: ${env.BUILD_NUMBER}
+Status: ${currentBuild.currentResult}
+Branch: ${env.GIT_BRANCH_NAME}
+Commit: ${env.GIT_COMMIT_SHORT}
+FullCommit: ${env.GIT_COMMIT_FULL}
+LeadPhone: ${env.CRM_ORDER_LEAD_PHONE}
+Total: ${env.CRM_ORDER_TOTAL}
+Passed: ${env.CRM_ORDER_PASSED}
+Failed: ${env.CRM_ORDER_FAILED}
+Skipped: ${env.CRM_ORDER_SKIPPED}
+PassPct: ${env.CRM_ORDER_PASS_PCT}
+Duration: ${env.CRM_ORDER_DURATION}
+WhenIST: ${env.CRM_ORDER_IST_TIME}
+Cause: ${env.CRM_ORDER_CAUSE}
+BuildURL: ${env.BUILD_URL}
+FailedDetails: ${env.CRM_ORDER_FAILED_DETAILS}
+"""
+      }
+
+      script {
+        // Excel-like sheet: which links / pages were verified in this build.
+        try {
+          bat '''
+            @echo off
+            set BUILD_NUMBER=%BUILD_NUMBER%
+            set BUILD_URL=%BUILD_URL%
+            set CRM_ORDER_LEAD_PHONE=%CRM_ORDER_LEAD_PHONE%
+            call npm run crm-order:sheet
+          '''
+        } catch (err) {
+          echo "Verification Excel sheet skipped: ${err}"
+        }
+      }
+
+      archiveArtifacts artifacts: 'playwright-report-crm-order/**,test-results-crm-order/**,reports/crm-order-execution-summary.txt,reports/crm-order-verified-links.xls,reports/crm-order-verified-links.csv,reports/crm-order-verified-links.json', allowEmptyArchive: true, fingerprint: true
+
+      script {
+        try {
+          junit allowEmptyResults: true, testResults: 'playwright-report-crm-order/junit.xml'
+        } catch (err) {
+          echo "JUnit publisher missing or failed: ${err}"
+        }
+
+        try {
+          if (fileExists('playwright-report-crm-order/index.html')) {
+            publishHTML(target: [
+              allowMissing: true,
+              alwaysLinkToLastBuild: true,
+              keepAll: true,
+              reportDir: 'playwright-report-crm-order',
+              reportFiles: 'index.html',
+              reportName: 'CRM Order Playwright HTML Report'
+            ])
+          }
+        } catch (err) {
+          echo "HTML Publisher missing or failed: ${err}"
+        }
+
+        try {
+          if (fileExists('playwright-report-crm-order/index.html')) {
+            bat 'powershell -NoProfile -Command "Compress-Archive -Path playwright-report-crm-order\\* -DestinationPath playwright-report-crm-order.zip -Force"'
+            archiveArtifacts artifacts: 'playwright-report-crm-order.zip,reports/crm-order-execution-summary.txt', allowEmptyArchive: true
+          }
+        } catch (err) {
+          echo "HTML report ZIP skipped: ${err}"
+        }
+      }
+
+      script {
+        // Nodemailer (same SMTP as storefront) — more reliable than emailext on this PC.
+        try {
+          def recipient = (params.CRM_ORDER_EMAIL_TO ?: env.CRM_ORDER_EMAIL_TO ?: 'shubham@classmonitor.com').trim()
+          timeout(time: 2, unit: 'MINUTES') {
+            bat """
+              @echo off
+              set CRM_ORDER_EMAIL_TO=${recipient}
+              set EMAIL_TO=${recipient}
+              set CRM_ORDER_STATUS=${currentBuild.currentResult}
+              set SMTP_TLS_REJECT_UNAUTHORIZED=false
+              call npm run crm-order:email
+            """
+          }
+          echo "CRM-order email sent via Nodemailer to ${recipient}"
+        } catch (err) {
+          echo "NODEMAILER EMAIL FAILED, trying Jenkins emailext: ${err}"
+          try {
+            def recipient = (params.CRM_ORDER_EMAIL_TO ?: env.CRM_ORDER_EMAIL_TO ?: 'shubham@classmonitor.com').trim()
+            def htmlReportUrl = "${env.BUILD_URL}CRM_20Order_20Playwright_20HTML_20Report/"
+            emailext(
+              to: recipient,
+              subject: "CRM→Stagelearn Order CI - Build #${env.BUILD_NUMBER} - ${currentBuild.currentResult} - Passed ${env.CRM_ORDER_PASSED}/${env.CRM_ORDER_TOTAL}",
+              mimeType: 'text/html',
+              body: """
+                <html><body style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;">
+                <h2>CRM Sale → Stagelearn Create Order</h2>
+                <table cellpadding="6" cellspacing="0" border="1" style="border-collapse:collapse;">
+                  <tr><td><b>Build</b></td><td>#${env.BUILD_NUMBER}</td></tr>
+                  <tr><td><b>Status</b></td><td>${currentBuild.currentResult}</td></tr>
+                  <tr><td><b>When (IST)</b></td><td>${env.CRM_ORDER_IST_TIME}</td></tr>
+                  <tr><td><b>Lead phone</b></td><td>${env.CRM_ORDER_LEAD_PHONE}</td></tr>
+                  <tr><td><b>Total</b></td><td>${env.CRM_ORDER_TOTAL}</td></tr>
+                  <tr><td><b>Passed</b></td><td>${env.CRM_ORDER_PASSED}</td></tr>
+                  <tr><td><b>Failed</b></td><td>${env.CRM_ORDER_FAILED}</td></tr>
+                  <tr><td><b>Pass %</b></td><td>${env.CRM_ORDER_PASS_PCT}%</td></tr>
+                  <tr><td><b>Duration</b></td><td>${env.CRM_ORDER_DURATION}</td></tr>
+                  <tr><td><b>Branch</b></td><td>${env.GIT_BRANCH_NAME}</td></tr>
+                  <tr><td><b>Commit</b></td><td>${env.GIT_COMMIT_SHORT}</td></tr>
+                  <tr><td><b>Build URL</b></td><td><a href="${env.BUILD_URL}">${env.BUILD_URL}</a></td></tr>
+                  <tr><td><b>HTML Report</b></td><td><a href="${htmlReportUrl}">${htmlReportUrl}</a></td></tr>
+                </table>
+                <h3>Failed details</h3>
+                <p>${env.CRM_ORDER_FAILED_DETAILS}</p>
+                <p>HTML report ZIP attached when available.</p>
+                </body></html>
+              """,
+              attachmentsPattern: 'playwright-report-crm-order.zip,reports/crm-order-execution-summary.txt,reports/crm-order-verified-links.xls,reports/crm-order-verified-links.csv',
+              attachLog: false
+            )
+            echo "CRM-order email submitted via Jenkins emailext to ${recipient}"
+          } catch (err2) {
+            echo "EMAIL NOTIFICATION FAILED (build result unchanged): ${err2}"
+          }
+        }
+      }
+    }
+
+    success {
+      echo "ClassMonitor-CRM-Order-CI SUCCESS — Passed ${env.CRM_ORDER_PASSED}/${env.CRM_ORDER_TOTAL}"
+    }
+    failure {
+      echo "ClassMonitor-CRM-Order-CI FAILURE — Passed ${env.CRM_ORDER_PASSED}/${env.CRM_ORDER_TOTAL}, Failed ${env.CRM_ORDER_FAILED}. Open Test Result + HTML Report + email ZIP."
+    }
+  }
+}
+
+@NonCPS
+def parseJUnitStats(String junitText) {
+  def total = 0
+  def failed = 0
+  def skipped = 0
+  def testsMatcher = (junitText =~ /tests="(\d+)"/)
+  def failMatcher = (junitText =~ /failures="(\d+)"/)
+  def skipMatcher = (junitText =~ /skipped="(\d+)"/)
+  if (testsMatcher.find()) {
+    total = testsMatcher.group(1) as int
+  }
+  if (failMatcher.find()) {
+    failed = failMatcher.group(1) as int
+  }
+  if (skipMatcher.find()) {
+    skipped = skipMatcher.group(1) as int
+  }
+  return [
+    passed : Math.max(total - failed - skipped, 0),
+    failed : failed,
+    skipped: skipped,
+    total  : total
+  ]
+}

@@ -30,8 +30,13 @@ module.exports = defineConfig({
   use: {
     headless: ci,
 
+    // Use installed Google Chrome permanently. Avoids Playwright Chromium
+    // download/antivirus EPERM failures on this machine (missing chromium-1255).
+    channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome',
+
     screenshot: 'only-on-failure',
-    video: 'retain-on-failure',
+    // Video needs Playwright ffmpeg binaries; keep off by default for local Chrome.
+    video: process.env.PLAYWRIGHT_VIDEO || 'off',
     trace: 'on-first-retry',
 
     viewport: { width: 1366, height: 768 },
@@ -44,6 +49,7 @@ module.exports = defineConfig({
       name: 'chromium',
       use: {
         ...devices['Desktop Chrome'],
+        channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome',
         headless: ci,
       },
     },
