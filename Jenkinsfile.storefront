@@ -8,15 +8,6 @@ pipeline {
     timeout(time: 30, unit: 'MINUTES')
   }
 
-  // Recipient is editable in the job UI / Build with Parameters. Not stored as a secret.
-  parameters {
-    string(
-      name: 'SF_EMAIL_TO',
-      defaultValue: 'shubham@classmonitor.com',
-      description: 'Email for full daily site-visit report (HTML ZIP attached on build complete)'
-    )
-  }
-
   triggers {
     // Once a day on the Jenkins controller clock.
     cron('H 9 * * *')
@@ -39,8 +30,13 @@ pipeline {
   stages {
     stage('Checkout GitHub') {
       steps {
-        // Use the branch configured on the Jenkins job (Pipeline script from SCM).
-        checkout scm
+        checkout([
+          $class: 'GitSCM',
+          branches: [[name: '*/main']],
+          userRemoteConfigs: [[
+            url: 'https://github.com/Shubham-Tiwari-QA/Playwright-CI-CD.git'
+          ]]
+        ])
         script {
           env.GIT_COMMIT_SHORT = bat(
             script: '@echo off && git rev-parse --short HEAD',
@@ -94,17 +90,19 @@ pipeline {
         ]
 
         try {
-          def junitPath = ['playwright-report-storefront/junit.xml', 'playwright-report-storefront\\junit.xml'].find { fileExists(it) }
-
-          // Prefer JUnit for counts. Avoid JsonSlurperClassic — Jenkins sandbox blocks it.
-          if (junitPath) {
-            def parsed = parseJUnitStats(readFile(junitPath))
+          if (fileExists('playwright-report-storefront/results.json')) {
+            def parsed = parsePlaywrightStats(readFile('playwright-report-storefront/results.json'))
             stats.passed = parsed.passed
             stats.failed = parsed.failed
             stats.skipped = parsed.skipped
             stats.total = parsed.total
-          } else {
-            echo 'No storefront junit.xml found for summary counts'
+            stats.failedDetails = parsed.failedDetails
+          } else if (fileExists('playwright-report-storefront/junit.xml')) {
+            def parsed = parseJUnitStats(readFile('playwright-report-storefront/junit.xml'))
+            stats.passed = parsed.passed
+            stats.failed = parsed.failed
+            stats.skipped = parsed.skipped
+            stats.total = parsed.total
           }
         } catch (err) {
           echo "Unable to parse storefront report stats: ${err}"
@@ -175,54 +173,36 @@ FailedDetails: ${env.SF_FAILED_DETAILS}
           echo "HTML Publisher plugin missing or failed: ${err}"
         }
 
-        // ZIP full Playwright HTML report for the completion email attachment.
         try {
-          if (fileExists('playwright-report-storefront/index.html')) {
-            bat 'powershell -NoProfile -Command "Compress-Archive -Path playwright-report-storefront\\* -DestinationPath playwright-report-storefront.zip -Force"'
-            archiveArtifacts artifacts: 'playwright-report-storefront.zip,reports/storefront-execution-summary.txt', allowEmptyArchive: true
-          }
+          emailext(
+            subject: "ClassMonitor daily site visit - Build #${env.BUILD_NUMBER} - ${currentBuild.currentResult} - Passed ${env.SF_PASSED}/${env.SF_TOTAL}",
+            body: """
+              <html><body style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;">
+              <h2>ClassMonitor daily site visit</h2>
+              <table cellpadding="6" cellspacing="0" border="1" style="border-collapse:collapse;">
+                <tr><td><b>Status</b></td><td>${currentBuild.currentResult}</td></tr>
+                <tr><td><b>Build</b></td><td>#${env.BUILD_NUMBER}</td></tr>
+                <tr><td><b>When (IST)</b></td><td>${env.SF_IST_TIME}</td></tr>
+                <tr><td><b>Total</b></td><td>${env.SF_TOTAL}</td></tr>
+                <tr><td><b>Passed</b></td><td>${env.SF_PASSED}</td></tr>
+                <tr><td><b>Failed</b></td><td>${env.SF_FAILED}</td></tr>
+                <tr><td><b>Skipped</b></td><td>${env.SF_SKIPPED}</td></tr>
+                <tr><td><b>Pass %</b></td><td>${env.SF_PASS_PCT}%</td></tr>
+                <tr><td><b>Duration</b></td><td>${env.SF_DURATION}</td></tr>
+                <tr><td><b>Site</b></td><td>https://classmonitor.com</td></tr>
+                <tr><td><b>HTML Report</b></td><td><a href="${env.BUILD_URL}Storefront_20Playwright_20HTML_20Report/">${env.BUILD_URL}Storefront_20Playwright_20HTML_20Report/</a></td></tr>
+                <tr><td><b>Build URL</b></td><td><a href="${env.BUILD_URL}">${env.BUILD_URL}</a></td></tr>
+              </table>
+              <h3>Failed tests</h3>
+              <p>${env.SF_FAILED_DETAILS}</p>
+              </body></html>
+            """,
+            mimeType: 'text/html',
+            to: '${DEFAULT_RECIPIENTS}',
+            attachLog: true
+          )
         } catch (err) {
-          echo "HTML report ZIP skipped: ${err}"
-        }
-      }
-
-      script {
-        // Nodemailer path (same SMTP as CRM). More reliable than Jenkins emailext on this PC.
-        try {
-          def recipient = (params.SF_EMAIL_TO ?: env.SF_EMAIL_TO ?: 'shubham@classmonitor.com').trim()
-          // Antivirus SSL inspection on this PC needs rejectUnauthorized=false.
-          timeout(time: 2, unit: 'MINUTES') {
-            bat """
-              @echo off
-              set SF_EMAIL_TO=${recipient}
-              set EMAIL_TO=${recipient}
-              set SMTP_TLS_REJECT_UNAUTHORIZED=false
-              call npm run storefront:email
-            """
-          }
-          echo "Daily site-visit email sent via Nodemailer to ${recipient}"
-        } catch (err) {
-          echo "NODEMAILER EMAIL FAILED, trying Jenkins emailext: ${err}"
-          try {
-            def recipient = (params.SF_EMAIL_TO ?: env.SF_EMAIL_TO ?: 'shubham@classmonitor.com').trim()
-            emailext(
-              to: recipient,
-              subject: "ClassMonitor daily site visit - Build #${env.BUILD_NUMBER} - ${currentBuild.currentResult} - Passed ${env.SF_PASSED}/${env.SF_TOTAL}",
-              mimeType: 'text/html',
-              body: """
-                <h2>ClassMonitor daily site visit</h2>
-                <p>Status: ${currentBuild.currentResult}</p>
-                <p>Passed: ${env.SF_PASSED}/${env.SF_TOTAL}</p>
-                <p>Build: <a href="${env.BUILD_URL}">${env.BUILD_URL}</a></p>
-                <p>HTML report ZIP attached when available.</p>
-              """,
-              attachmentsPattern: 'playwright-report-storefront.zip,reports/storefront-execution-summary.txt',
-              attachLog: false
-            )
-            echo "Daily site-visit email submitted via Jenkins emailext to ${recipient}"
-          } catch (err2) {
-            echo "EMAIL NOTIFICATION FAILED (build result unchanged): ${err2}"
-          }
+          echo "Email not sent. Configure Extended E-mail Notification in Jenkins: ${err}"
         }
       }
     }
