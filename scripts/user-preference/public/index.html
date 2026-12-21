@@ -200,6 +200,13 @@
     </div>
 
     <div class="section">
+      <div class="section-title">Demo schedule</div>
+      <label class="field-label" for="demoTime">Preferred demo time</label>
+      <input type="time" id="demoTime" step="900" />
+      <p class="hint">Optional. Use the same 15-minute slots as Admin. Leave blank for the automatic live time.</p>
+    </div>
+
+    <div class="section">
       <div class="section-title">Notification</div>
       <label class="mail-row">
         <input type="checkbox" id="mailAuto" checked />
@@ -285,6 +292,21 @@
     function selectedSteps() {
       return [...document.querySelectorAll('#stepBox input[data-step]:checked')]
         .map((el) => el.getAttribute('data-step'));
+    }
+
+    // Open from the user's click, not from the local Node server. Some Windows
+    // security policies allow Chrome navigation but block server-side Explorer.
+    function openFirstWorkflowPage(steps) {
+      const first = steps[0];
+      const cfg = ENV[target];
+      let path = (STEP_LINKS[first] || [])[0];
+      if (first === 'preference') {
+        path = document.getElementById('formType').value === 'group'
+          ? '/user-preference/group'
+          : '/user-preference/one';
+      }
+      if (!path) return false;
+      return Boolean(window.open(cfg.base + path, '_blank', 'noopener,noreferrer'));
     }
 
     function refreshLinks() {
@@ -481,6 +503,7 @@
       }
       const phone = digits10(document.getElementById('phoneNumber').value);
       const altPhone = digits10(document.getElementById('altPhoneNumber').value);
+      const demoTime = document.getElementById('demoTime').value;
       if (phone && !/^[6-9]\d{9}$/.test(phone)) {
         setStatus('Enter a valid 10-digit Indian mobile (starts with 6–9), or leave blank.', 'bad');
         return;
@@ -489,6 +512,7 @@
         setStatus('Alternate mobile must be a valid 10-digit Indian number, or leave blank.', 'bad');
         return;
       }
+      const browserOpened = openFirstWorkflowPage(steps);
       runBtn.disabled = true;
       lastPhase = 'idle';
       const label = target === 'prod' ? 'Production' : 'Stage';
@@ -514,6 +538,7 @@
           USER_PREF_TARGET: target,
           USER_PREF_FORM_TYPE: document.getElementById('formType').value,
           USER_PREF_KIT_MODE: document.getElementById('kitMode').value,
+          USER_PREF_DEMO_TIME: demoTime,
           USER_PREF_STEPS: steps.join(','),
           autoMail: !!mailAutoEl.checked,
           emailTo: mailTo,

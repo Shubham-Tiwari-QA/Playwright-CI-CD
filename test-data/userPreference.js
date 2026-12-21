@@ -145,6 +145,7 @@ function loadUserPreferenceConfig() {
     teacherOtp,
     demoTeacherId,
     demoMinutesBehind,
+    demoPreferredTime: env('USER_PREF_DEMO_TIME', ''),
     testTeacherNamePattern: env('LIVE_TEST_TEACHER_PATTERN', 'test'),
     adminEmail,
     adminPassword,

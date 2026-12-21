@@ -140,8 +140,8 @@ function pushLog(line) {
 }
 
 /** Windows desktop pe browser kholo. EPERM-safe: write .url + explorer.exe */
-function openDesktopUrl(rawUrl) {
-  const { execFile, exec } = require('child_process');
+async function openDesktopUrl(rawUrl) {
+  const { execFile } = require('child_process');
   const os = require('os');
   const u = String(rawUrl || '').trim();
   if (!/^https?:\/\/[^\s]+$/i.test(u)) {
@@ -150,36 +150,38 @@ function openDesktopUrl(rawUrl) {
   const safe = u.replace(/"/g, '');
   const errors = [];
 
-  // 1) Internet shortcut + explorer (works when cmd spawn is EPERM)
+  const launch = (file, args, label) => new Promise((resolve) => {
+    try {
+      execFile(file, args, { windowsHide: false }, (err) => {
+        if (err) return resolve({ ok: false, error: `${label}:${err.message || err}` });
+        resolve({ ok: true, url: safe, via: label });
+      });
+    } catch (err) {
+      resolve({ ok: false, error: `${label}:${err && err.message ? err.message : err}` });
+    }
+  });
+
+  // 1) Internet shortcut + Explorer. Await callback: previously this returned
+  // success before Windows reported an EPERM/launch failure.
+  const urlFile = path.join(os.tmpdir(), 'classmonitor-user-pref-open.url');
   try {
-    const urlFile = path.join(os.tmpdir(), 'classmonitor-user-pref-open.url');
     fs.writeFileSync(urlFile, `[InternetShortcut]\r\nURL=${safe}\r\n`, 'utf8');
-    execFile(
-      'explorer.exe',
-      [urlFile],
-      { windowsHide: true },
-      (err) => {
-        if (err) console.warn('[user-pref-button] explorer url:', err.message || err);
-      }
-    );
-    return { ok: true, url: safe, via: 'explorer-url' };
+    const opened = await launch('explorer.exe', [urlFile], 'explorer-url');
+    if (opened.ok) return opened;
+    errors.push(opened.error);
   } catch (err) {
-    errors.push('explorer:' + (err && err.message ? err.message : err));
+    errors.push('explorer-url:' + (err && err.message ? err.message : err));
   }
 
-  // 2) Fallback: start / chrome
-  try {
-    const chrome =
-      process.env.CHROME_PATH ||
-      'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
-    const openCmd = fs.existsSync(chrome)
-      ? `start "" "${chrome}" "--new-window" "${safe}"`
-      : `start "" "${safe}"`;
-    exec(openCmd, { windowsHide: true }, () => {});
-    return { ok: true, url: safe, via: 'start' };
-  } catch (err) {
-    errors.push('start:' + (err && err.message ? err.message : err));
-  }
+  // 2) Fallback via cmd's built-in start, including a specific Chrome path
+  // when configured. cmd.exe must be used because `start` is not an .exe.
+  const chrome = process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+  const startArgs = fs.existsSync(chrome)
+    ? ['start', '""', chrome, '--new-window', safe]
+    : ['start', '""', safe];
+  const fallback = await launch('cmd.exe', ['/d', '/s', '/c', ...startArgs], 'cmd-start');
+  if (fallback.ok) return fallback;
+  errors.push(fallback.error);
 
   return { ok: false, error: errors.join(' | ') || 'open failed' };
 }
@@ -338,6 +340,7 @@ function startJob(body = {}) {
   const targetEnv = envForTarget(target);
   let formType = String(body.USER_PREF_FORM_TYPE || process.env.USER_PREF_FORM_TYPE || 'both');
   const kitMode = String(body.USER_PREF_KIT_MODE || process.env.USER_PREF_KIT_MODE || 'both');
+  const demoTime = String(body.USER_PREF_DEMO_TIME || '').trim();
   const packageId = String(body.USER_PREF_PACKAGE_ID || '').trim();
   let packageLabel = String(body.USER_PREF_PACKAGE_LABEL || '').trim();
   let packageTrackId = String(body.USER_PREF_PACKAGE_TRACK_ID || '').trim();
@@ -414,6 +417,7 @@ function startJob(body = {}) {
   pushLog('Steps: ' + (steps || 'all'));
   pushLog('Form: ' + formType);
   pushLog('Kit: ' + kitMode);
+  if (/^\d{2}:\d{2}$/.test(demoTime)) pushLog('Preferred demo time: ' + demoTime);
   if (packageId) pushLog(`Package: ${packageLabel || packageId} (${packageId})`);
   if (phone) {
     pushLog(
@@ -429,17 +433,18 @@ function startJob(body = {}) {
     pushLog('Auto mail ON but recipients empty — mail skip hogi');
   }
 
-  // Click pe turant desktop Chrome kholo (visible proof + popup block bypass)
+  // Click pe desktop Chrome kholo (visible proof + popup block bypass)
   const previewUrl = firstStepUrl(target, steps);
-  const opened = openDesktopUrl(previewUrl);
-  if (opened.ok) pushLog('Opened desktop browser → ' + previewUrl);
-  else pushLog('Desktop browser open failed: ' + (opened.error || 'unknown'));
 
   setImmediate(async () => {
     try {
+      // The control panel opens this URL in the user's click handler. Launching
+      // Explorer from Node is blocked by some Windows security policies.
+      pushLog('Live browser requested → ' + previewUrl);
       upsertEnvKeys({
         USER_PREF_FORM_TYPE: formType,
         USER_PREF_KIT_MODE: kitMode,
+        USER_PREF_DEMO_TIME: demoTime,
         USER_PREF_TARGET: target,
         USER_PREF_BASE_URL: targetEnv.USER_PREF_BASE_URL,
       });
@@ -448,6 +453,7 @@ function startJob(body = {}) {
         ...targetEnv,
         USER_PREF_FORM_TYPE: formType,
         USER_PREF_KIT_MODE: kitMode,
+        USER_PREF_DEMO_TIME: demoTime,
         USER_PREF_PACKAGE_ID: packageId,
         USER_PREF_PACKAGE_LABEL: packageLabel,
         USER_PREF_PACKAGE_TRACK_ID: packageTrackId,
@@ -613,14 +619,14 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && url.pathname === '/api/open-url') {
     let raw = '';
     req.on('data', (c) => (raw += c));
-    req.on('end', () => {
+    req.on('end', async () => {
       let body = {};
       try {
         body = raw ? JSON.parse(raw) : {};
       } catch (_) {
         return sendJson(res, 400, { ok: false, error: 'Invalid JSON' });
       }
-      const opened = openDesktopUrl(body.url);
+      const opened = await openDesktopUrl(body.url);
       return sendJson(res, opened.ok ? 200 : 400, opened);
     });
     return;

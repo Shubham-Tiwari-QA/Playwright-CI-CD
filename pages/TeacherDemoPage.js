@@ -120,19 +120,50 @@ class TeacherDemoPage {
       return m ? { filled: Number(m[1]), total: Number(m[2]), label: m[0] } : null;
     });
     console.log(`Demo ratings progress → ${progress ? progress.label : 'n/a'}`);
+    if (progress && progress.filled < progress.total) {
+      const retryStars = modal.locator('.star-group span.star[data-val="4"]');
+      for (let pass = 0; pass < 2 && progress.filled < progress.total; pass += 1) {
+        for (let i = 0; i < await retryStars.count(); i += 1) {
+          await retryStars.nth(i).evaluate((el) => el.click());
+        }
+        await this.page.waitForTimeout(500);
+        const retry = await modal.evaluate(() => {
+          const text = document.querySelector('#demoFeedback')?.textContent || '';
+          const match = text.match(/(\d+)\s*\/\s*(\d+)\s*ratings/i);
+          return match ? { filled: Number(match[1]), total: Number(match[2]), label: match[0] } : null;
+        });
+        if (!retry) break;
+        progress.filled = retry.filled;
+        progress.total = retry.total;
+        progress.label = retry.label;
+      }
+    }
     return progress;
   }
 
   /**
    * Mark matching upcoming demo as Complete via Share Your Feedback.
    */
-  async completeDemo({ packageId, packageLabel, parentPhone } = {}) {
+  async completeDemo({ packageId, packageLabel, parentPhone, demoId } = {}) {
     await this.openMyDemos();
 
+    // The live portal may show a pending-session SweetAlert over the cards.
+    // Dismiss it before selecting the explicitly assigned demo.
+    const pendingAlert = this.page.locator('.sweet-alert:visible');
+    if (await pendingAlert.count()) {
+      const ok = pendingAlert.getByRole('button', { name: /^OK$/i });
+      if (await ok.count()) await ok.click({ force: true });
+      await this.page.waitForTimeout(300);
+    }
+
     let btn = this.page.locator('a.btnCompleteDemo');
+    if (demoId) {
+      const byDemo = this.page.locator(`a.btnCompleteDemo[data-demoid="${demoId}"]`);
+      if (await byDemo.count()) btn = byDemo;
+    }
     if (packageId) {
       const byPkg = this.page.locator(`a.btnCompleteDemo[data-package_id="${packageId}"]`);
-      if (await byPkg.count()) btn = byPkg;
+      if (!demoId && await byPkg.count()) btn = byPkg;
     }
     if (packageLabel) {
       const card = this.page.locator('.cm-session-card').filter({
@@ -142,7 +173,7 @@ class TeacherDemoPage {
         ),
       });
       const inCard = card.locator('a.btnCompleteDemo');
-      if (await inCard.count()) btn = inCard;
+      if (!demoId && await inCard.count()) btn = inCard;
     }
 
     await expect(
