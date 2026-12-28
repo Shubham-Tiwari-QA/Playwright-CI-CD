@@ -1,0 +1,11 @@
+const fs = require('fs');
+const path = require('path');
+const root = path.join(__dirname, '..', 'reports', 'ginimini-full-qa');
+const html = fs.readFileSync(path.join(root, 'GiniMini_Mobile_QA_Report_22-Dec-2026.html'), 'utf8');
+const imgs = [...html.matchAll(/src="([^"]+)"/g)].map((m) => m[1]);
+const missing = imgs.filter((p) => !fs.existsSync(path.join(root, p)));
+const links = [...html.matchAll(/href="((?:screenshots|crawl)\/[^"]+)"/g)].map((m) => m[1]);
+const missingLinks = links.filter((p) => !fs.existsSync(path.join(root, p)));
+const pages = JSON.parse(fs.readFileSync(path.join(root, 'crawl-pages.json'), 'utf8'));
+const missingShots = pages.filter((p) => p.screenshot && !fs.existsSync(path.join(root, 'crawl', p.screenshot))).map((p) => p.screenshot);
+console.log(JSON.stringify({ imgs: imgs.length, missing, missingLinks, pageShotsMissing: missingShots.length, htmlBytes: html.length }, null, 2));

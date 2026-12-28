@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>HR Mail Composer</title>
+  <style>
+    :root { color-scheme: dark; --bg:#0b1120; --panel:#131d31; --line:#293751; --muted:#a9b7cc; --accent:#2563eb; --good:#22c55e; }
+    * { box-sizing: border-box; } body { margin:0; min-height:100vh; padding:28px 16px; font:15px/1.45 system-ui,Segoe UI,sans-serif; color:#f8fafc; background:radial-gradient(circle at top,#1d4ed833,transparent 38%),var(--bg); }
+    main { max-width:720px; margin:auto; padding:26px; background:var(--panel); border:1px solid var(--line); border-radius:18px; box-shadow:0 20px 50px #0005; }
+    h1 { margin:0; font-size:1.45rem; } .intro { margin:6px 0 22px; color:var(--muted); }
+    .grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; } .full { grid-column:1/-1; }
+    label { display:block; margin-bottom:5px; color:#dbeafe; font-weight:650; font-size:.88rem; }
+    input, select, textarea { width:100%; border:1px solid var(--line); border-radius:10px; padding:11px 12px; font:inherit; color:#fff; background:#0a1222; }
+    input[type="file"] { padding:9px; }
+    textarea { min-height:136px; resize:vertical; } .hint { margin:5px 0 0; color:var(--muted); font-size:.8rem; }
+    button { width:100%; margin-top:22px; border:0; border-radius:11px; padding:14px; cursor:pointer; background:var(--accent); color:#fff; font:700 1rem system-ui,sans-serif; }
+    button:hover { background:#1d4ed8; } #status { margin:14px 0 0; min-height:22px; color:#bbf7d0; } .notice { margin-top:18px; padding:12px; border:1px solid #36517d; border-radius:10px; color:#bfdbfe; font-size:.86rem; }
+    @media(max-width:580px) { .grid { grid-template-columns:1fr; } .full { grid-column:auto; } main { padding:20px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>HR Mail Composer</h1>
+    <p class="intro">Create a job-application email in one click. It opens in your default mail app, signed in with your own mail account.</p>
+    <div class="grid">
+      <div class="full"><label for="to">HR email addresses</label><input id="to" type="text" placeholder="hr@company.com, recruiter@company.com" autocomplete="email" /><p class="hint">Add multiple HR emails with commas, semicolons, or new lines.</p></div>
+      <div><label for="role">Job role</label><input id="role" placeholder="Software Tester" /></div>
+      <div><label for="company">Company name</label><input id="company" placeholder="Company name" /></div>
+      <div><label for="name">Your name</label><input id="name" placeholder="Your full name" /></div>
+      <div><label for="phone">Phone number</label><input id="phone" placeholder="+91 98765 43210" /></div>
+      <div class="full"><label for="email">Your email address</label><input id="email" type="email" placeholder="yourname@gmail.com" autocomplete="email" /><p class="hint">This appears in your signature. The sender account is selected by your mail app.</p></div>
+      <div class="full"><label for="resume">Resume link</label><input id="resume" type="url" placeholder="https://drive.google.com/..." /><p class="hint">Upload your PDF to Google Drive/OneDrive and use a shareable link.</p></div>
+      <div class="full"><label for="resumeFile">Upload resume file (optional)</label><input id="resumeFile" type="file" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" /><p class="hint" id="resumeFileHint">Choose your resume PDF or Word file. You will attach this selected file in your mail app before sending.</p></div>
+      <div class="full"><label for="highlights">Your skills / experience</label><input id="highlights" placeholder="Example: Manual testing, Selenium, API testing, 2 years of QA experience" /></div>
+      <div class="full"><label for="jobDetails">Job description or company notes</label><textarea id="jobDetails" placeholder="Paste relevant requirements from the job posting here."></textarea></div>
+      <div><label for="template">Email template</label><select id="template"><option value="application">Job application</option><option value="referral">Referred application</option><option value="followup">Application follow-up</option></select></div>
+      <div><label for="subject">Subject</label><input id="subject" /></div>
+      <div class="full"><label for="body">Description / email message</label><textarea id="body"></textarea></div>
+    </div>
+    <button id="generate" type="button">Generate tailored draft</button>
+    <button id="compose" type="button">Open Gmail compose</button>
+    <p id="status" role="status"></p>
+    <div class="notice">Before sending: attach your resume PDF if required. A <code>mailto:</code> link can prefill an email but cannot attach a local file automatically.</div>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const fields = ['role', 'company', 'name', 'phone', 'email', 'resume', 'highlights', 'jobDetails'];
+    const DEFAULT_SIGNATURE = `Thanks & Regards\nShubham Tiwari\nSr. QA Engineer\nPortfolio: https://shubham-tiwari-qa.github.io/shubham-tiwari-qa/\nLinkedIn: https://www.linkedin.com/in/shubham-tiwari-a91605178?utm_source=share&utm_campaign=share_via&utm_content=profile&utm_medium=android_app\n8319779122`;
+    function withDefaultSignature(body) {
+      return String(body || '').replace(/\n\nRegards,[\s\S]*$/i, '').trim() + '\n\n' + DEFAULT_SIGNATURE;
+    }
+    const templates = {
+      application: (v) => ({ subject: `Application for ${v.role || '[Job Role]'} – ${v.name || '[Your Name]'}`, body: `Dear Hiring Team,\n\nI am writing to apply for the ${v.role || '[Job Role]'} position${v.company ? ' at ' + v.company : ''}. My experience and skills align well with this opportunity, and I would be grateful for the chance to discuss my application.\n\nMy resume is available here: ${v.resume || '[Resume Link]'}\n\nThank you for your time and consideration.\n\nRegards,\n${v.name || '[Your Name]'}\n${v.email || '[Your Email]'}\n${v.phone || '[Phone Number]'}` }),
+      referral: (v) => ({ subject: `Referred application: ${v.role || '[Job Role]'} – ${v.name || '[Your Name]'}`, body: `Dear Hiring Team,\n\nI would like to apply for the ${v.role || '[Job Role]'} position${v.company ? ' at ' + v.company : ''}. I was referred to this opportunity and would be pleased to be considered.\n\nMy resume: ${v.resume || '[Resume Link]'}\n\nRegards,\n${v.name || '[Your Name]'}\n${v.email || '[Your Email]'}\n${v.phone || '[Phone Number]'}` }),
+      followup: (v) => ({ subject: `Follow-up: ${v.role || '[Job Role]'} application – ${v.name || '[Your Name]'}`, body: `Dear Hiring Team,\n\nI am following up on my application for the ${v.role || '[Job Role]'} position${v.company ? ' at ' + v.company : ''}. I remain very interested in the opportunity and would appreciate any update on the process.\n\nFor convenience, my resume is here: ${v.resume || '[Resume Link]'}\n\nThank you for your consideration.\n\nRegards,\n${v.name || '[Your Name]'}\n${v.email || '[Your Email]'}\n${v.phone || '[Phone Number]'}` })
+    };
+    function values() { return Object.fromEntries(fields.map((id) => [id, $(id).value.trim()])); }
+    function fillTemplate() { const draft = templates[$('template').value](values()); $('subject').value = draft.subject; $('body').value = withDefaultSignature(draft.body); }
+    $('template').addEventListener('change', fillTemplate);
+    fields.forEach((id) => $(id).addEventListener('change', fillTemplate));
+    $('resumeFile').addEventListener('change', () => {
+      const file = $('resumeFile').files[0];
+      $('resumeFileHint').textContent = file
+        ? `Selected: ${file.name}. Attach this file in the email window before sending.`
+        : 'Choose your resume PDF or Word file. You will attach this selected file in your mail app before sending.';
+    });
+    $('generate').onclick = async () => {
+      const button = $('generate');
+      button.disabled = true; button.textContent = 'Creating draft…';
+      $('status').textContent = '';
+      try {
+        const data = Object.fromEntries(fields.map((id) => [id, $(id).value.trim()]));
+        const response = await fetch('/api/draft', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+        const draft = await response.json();
+        if (!response.ok) throw new Error(draft.error || 'Unable to create draft');
+        $('subject').value = draft.subject; $('body').value = withDefaultSignature(draft.body);
+        $('status').textContent = `Ready: ${draft.source}. Review it before sending.`;
+      } catch (error) { $('status').textContent = error.message || 'Unable to create draft.'; }
+      finally { button.disabled = false; button.textContent = 'Generate tailored draft'; }
+    };
+    $('compose').onclick = () => {
+      const recipients = $('to').value.split(/[,;\n\r]+/).map((value) => value.trim()).filter(Boolean);
+      if (!recipients.length || recipients.some((email) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) { $('status').textContent = 'Enter one or more valid HR email addresses first.'; $('to').focus(); return; }
+      const to = recipients.join(',');
+      // Opens Gmail in the currently signed-in Chrome profile. Gmail chooses its verified sender.
+      const href = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent($('subject').value)}&body=${encodeURIComponent($('body').value)}`;
+      window.open(href, '_blank', 'noopener');
+      const file = $('resumeFile').files[0];
+      $('status').textContent = file
+        ? `Gmail should now open. Attach ${file.name} before sending.`
+        : 'Gmail should now open with the prefilled email.';
+    };
+    fillTemplate();
+  </script>
+</body>
+</html>

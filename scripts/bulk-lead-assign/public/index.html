@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>WhatsApp Bulk Lead Assign</title>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --card: #152238;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --ok: #22c55e;
+      --bad: #ef4444;
+      --warn: #f59e0b;
+      --btn: #2563eb;
+      --line: #334155;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background: radial-gradient(circle at top left, #1e3a8a 0%, transparent 42%), var(--bg);
+      color: var(--text);
+      padding: 24px 16px 40px;
+    }
+    .wrap { width: min(1080px, 100%); margin: 0 auto; }
+    .hero h1 { margin: 6px 0 8px; font-size: 1.6rem; }
+    .hero p, .hint { color: var(--muted); line-height: 1.5; }
+    .card {
+      background: color-mix(in srgb, var(--card) 94%, black);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 22px;
+      margin-top: 16px;
+    }
+    textarea {
+      width: 100%;
+      min-height: 260px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 12px;
+      font: 14px/1.45 Consolas, "Segoe UI", sans-serif;
+      color: #fff;
+      background: #0a1222;
+      resize: vertical;
+    }
+    .tabs { display: flex; gap: 8px; margin: 14px 0 0; }
+    .tab {
+      flex: 1;
+      background: #0f1a2c;
+      border: 1px solid var(--line);
+      color: #cbd5e1;
+    }
+    .tab.active { background: #1d4ed8; border-color: #60a5fa; color: #fff; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+    button {
+      border: 0;
+      border-radius: 10px;
+      padding: 14px 16px;
+      cursor: pointer;
+      background: var(--btn);
+      color: #fff;
+      font-weight: 700;
+      font-size: 1rem;
+    }
+    button.secondary { background: #334155; }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+    #checkBtn { width: 100%; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: .9rem; }
+    th, td { border-bottom: 1px solid var(--line); padding: 8px 6px; text-align: left; vertical-align: top; }
+    th { color: #cbd5e1; font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; }
+    .ok { color: var(--ok); }
+    .bad { color: var(--bad); }
+    .warn { color: var(--warn); }
+    #log { white-space: pre-wrap; color: #cbd5e1; font: 13px/1.45 Consolas, monospace; min-height: 48px; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; background: #0f1a2c; border: 1px solid var(--line); font-size: .78rem; }
+    .target-note { margin-top: 10px; }
+    .filter-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 14px;
+      color: #dbeafe;
+      font-weight: 650;
+    }
+    .filter-row { flex-wrap: wrap; }
+    .filter-row select {
+      background: #0a1222;
+      color: #fff;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 1rem;
+    }
+    .filter-row small { color: var(--muted); font-weight: 500; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <div class="pill" id="targetPill">Stage · DEVCRM</div>
+      <h1>WhatsApp Bulk Lead Assign</h1>
+      <p>Neeche box mein poori WhatsApp chat paste karo. Stage ya Live select karke Check dabao.</p>
+    </div>
+
+    <div class="card">
+      <label for="paste"><b>Yahan paste karo</b></label>
+      <p class="hint">WhatsApp se copy karke is box mein paste karo. Example: <code>8000000006 please assign to Sandeep tawar</code></p>
+      <textarea id="paste" placeholder="WhatsApp chat yahan paste karo..."></textarea>
+
+      <div class="tabs">
+        <button id="stageTab" class="tab active" type="button">Stage (DEVCRM)</button>
+        <button id="liveTab" class="tab" type="button">Live (NewCRM)</button>
+      </div>
+      <p class="hint target-note" id="targetNote">Check Stage CRM pe chalega: https://devcrm.classmonitor.com</p>
+
+      <div class="actions">
+        <button id="checkBtn" type="button">Check</button>
+      </div>
+      <div class="actions">
+        <button id="assignBtn" class="secondary" type="button">Assign leads</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <b>Result</b>
+      <div id="summary" class="hint">Abhi koi chat check nahi hui.</div>
+      <div style="overflow:auto">
+        <table>
+          <thead>
+            <tr>
+              <th>Phone</th>
+              <th>WhatsApp name</th>
+              <th>CRM executive</th>
+              <th>Lead</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <b>Assignment history</b>
+      <label class="filter-row" for="dateFilter">
+        <span>History date</span>
+        <select id="dateFilter">
+          <option value="all">All dates</option>
+          <option value="today">Today</option>
+          <option value="yesterday">Yesterday</option>
+          <option value="tomorrow">Tomorrow</option>
+          <option value="last7" selected>Last 7 days</option>
+        </select>
+        <small id="dateRangeLabel"></small>
+      </label>
+      <div id="historySummary" class="hint">Loading history...</div>
+      <div style="overflow:auto">
+        <table>
+          <thead>
+            <tr>
+              <th>Assigned on</th>
+              <th>Phone</th>
+              <th>Assigned to</th>
+              <th>Previously</th>
+            </tr>
+          </thead>
+          <tbody id="historyRows"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <b>Run log</b>
+      <div id="log">Ready. Chat paste karo, Stage/Live choose karo, Check dabao.</div>
+    </div>
+  </div>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let target = 'stage';
+    let lastRows = [];
+
+    const dateOffsets = { today: [0, 0], yesterday: [-1, -1], tomorrow: [1, 1], last7: [-7, 0] };
+
+    function dateFilter() { return $('dateFilter').value; }
+
+    function showDateRange() {
+      const offsets = dateOffsets[dateFilter()];
+      if (!offsets) {
+        $('dateRangeLabel').textContent = 'No date filter';
+        return;
+      }
+      const day = (offset) => {
+        const d = new Date();
+        d.setDate(d.getDate() + offset);
+        return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+      };
+      $('dateRangeLabel').textContent = offsets[0] === offsets[1]
+        ? day(offsets[0])
+        : `${day(offsets[0])} - ${day(offsets[1])}`;
+    }
+    $('dateFilter').onchange = () => { showDateRange(); loadHistory(); };
+    showDateRange();
+
+    function rangeText(range) {
+      return range && range.label ? ` · ${range.name || ''} (${range.label})` : '';
+    }
+
+    function log(msg) { $('log').textContent = msg; }
+
+    function setTarget(next) {
+      target = next === 'live' ? 'live' : 'stage';
+      $('stageTab').classList.toggle('active', target === 'stage');
+      $('liveTab').classList.toggle('active', target === 'live');
+      $('targetPill').textContent = target === 'live' ? 'Live · NewCRM' : 'Stage · DEVCRM';
+      $('targetNote').textContent = target === 'live'
+        ? 'Check Live CRM pe chalega: https://newcrm.classmonitor.com'
+        : 'Check Stage CRM pe chalega: https://devcrm.classmonitor.com';
+    }
+
+    function statusClass(row) {
+      if (row.resultOk === true) return 'ok';
+      if (row.resultOk === false) return 'bad';
+      if (!row.validPhone || row.matchStatus === 'unmatched' || row.matchStatus === 'ambiguous' || row.matchStatus === 'invalid-phone') return 'warn';
+      if (row.leadFound === false) return 'warn';
+      if (row.matchStatus === 'matched') return 'ok';
+      return '';
+    }
+
+    function statusText(row) {
+      if (row.resultText) return row.resultText;
+      if (!row.validPhone) return 'Invalid phone';
+      if (!row.executive) return 'Executive missing';
+      if (row.matchStatus === 'ambiguous') return 'Ambiguous: ' + (row.candidates || []).join(', ');
+      if (row.matchStatus === 'unmatched') return 'Name not in CRM';
+      if (row.leadFound === false) return row.leadError || 'Lead not found';
+      if (row.matchStatus === 'matched' && row.leadFound) return 'Ready';
+      if (row.executive) return 'Parsed';
+      return '';
+    }
+
+    function render(rows, extra) {
+      lastRows = rows || [];
+      $('rows').innerHTML = lastRows.map((row) => `
+        <tr>
+          <td>${row.phone || ''}</td>
+          <td>${row.executive || ''}</td>
+          <td>${row.matchedExecutive || ''}</td>
+          <td>${row.leadFound === true ? ('Found' + (row.currentAssignedTo ? ' · ' + row.currentAssignedTo : '') + (row.generatedAt ? ' · ' + row.generatedAt : '')) : (row.leadFound === false ? 'Not found' : '—')}</td>
+          <td class="${statusClass(row)}">${statusText(row)}</td>
+        </tr>
+      `).join('') || '<tr><td colspan="5">No rows</td></tr>';
+      $('summary').textContent = extra || `${lastRows.length} unique numbers`;
+    }
+
+    async function post(url, body) {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok || data.ok === false) throw new Error(data.error || 'Request failed');
+      return data;
+    }
+
+    function setBusy(busy) {
+      ['checkBtn', 'assignBtn', 'stageTab', 'liveTab', 'dateFilter'].forEach((id) => { $(id).disabled = busy; });
+    }
+
+    $('stageTab').onclick = () => { setTarget('stage'); loadHistory(); };
+    $('liveTab').onclick = () => { setTarget('live'); loadHistory(); };
+
+    let historyRequest = 0;
+    async function loadHistory() {
+      const requestId = ++historyRequest;
+      try {
+        const params = new URLSearchParams({ target, dateFilter: dateFilter() });
+        const res = await fetch('/api/history?' + params);
+        const data = await res.json();
+        if (requestId !== historyRequest) return;
+        if (!res.ok || data.ok === false) throw new Error(data.error || 'Could not load history');
+        const label = target === 'live' ? 'Live' : 'Stage';
+        $('historySummary').textContent = `${data.history.length} assignments on ${label}${rangeText(data.dateRange) || ' · All dates'}`;
+        const body = $('historyRows');
+        body.replaceChildren();
+        if (!data.history.length) {
+          const cell = body.insertRow().insertCell();
+          cell.colSpan = 4;
+          cell.textContent = 'Is filter mein koi assignment nahi hai.';
+          return;
+        }
+        data.history.forEach((item) => {
+          const at = new Date(item.assignedAt);
+          const when = item.timeUnknown
+            ? at.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+            : at.toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+          const tr = body.insertRow();
+          [when, item.phone, item.executive, item.previous || '—'].forEach((value) => {
+            tr.insertCell().textContent = value || '';
+          });
+        });
+      } catch (err) {
+        if (requestId === historyRequest) $('historySummary').textContent = err.message;
+      }
+    }
+    loadHistory();
+
+    $('checkBtn').onclick = async () => {
+      const text = $('paste').value.trim();
+      if (!text) { log('Pehle WhatsApp chat paste karo.'); return; }
+      setBusy(true);
+      log((target === 'live' ? 'Live' : 'Stage') + ' check chal raha hai...');
+      try {
+        const parsed = await post('/api/parse', { text });
+        render(parsed.rows, `${parsed.rows.length} unique numbers parsed`);
+        const data = await post('/api/preview', { text, target });
+        render(data.rows, `${data.rows.length} numbers checked on ${data.label} · ${data.crm}`);
+        log((data.label || '') + ' check complete.');
+      } catch (err) {
+        log(err.message);
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    $('assignBtn').onclick = async () => {
+      const text = $('paste').value.trim();
+      if (!text) { log('Pehle WhatsApp chat paste karo.'); return; }
+      const label = target === 'live' ? 'Live NewCRM' : 'Stage DEVCRM';
+      if (!confirm(label + ' par matched leads assign karni hain?')) return;
+      setBusy(true);
+      log(label + ' assignment start...');
+      try {
+        const data = await post('/api/assign', { text, target });
+        const byPhone = Object.fromEntries((data.results || []).map((r) => [r.phone, r]));
+        const rows = (data.rows || []).map((row) => {
+          const result = byPhone[row.phone];
+          return {
+            ...row,
+            resultOk: result ? result.ok : false,
+            resultText: result ? (result.ok ? 'Assigned' : result.error) : statusText(row),
+            currentAssignedTo: result && result.assignedTo ? result.assignedTo : row.currentAssignedTo,
+          };
+        });
+        render(rows, `Assigned ${data.assigned || 0} · Failed ${data.failed || 0} · ${data.label || label}`);
+        log((data.results || []).map((r) => `${r.phone} → ${r.ok ? 'OK ' + r.executive : r.error}`).join('\n') || 'No assignment results');
+      } catch (err) {
+        log(err.message);
+      } finally {
+        setBusy(false);
+        loadHistory();
+      }
+    };
+  </script>
+</body>
+</html>

@@ -58,7 +58,11 @@
     "user-preference:button": "node scripts/user-preference/button-server.js",
     "user-preference:button:watch": "powershell -ExecutionPolicy Bypass -File scripts/user-preference/keep-button-alive.ps1",
     "user-preference:button:install": "powershell -ExecutionPolicy Bypass -File scripts/setup-user-preference-button-task.ps1",
-    "browsers:install": "node scripts/playwright-safe.js install chromium"
+    "browsers:install": "node scripts/playwright-safe.js install chromium",
+    "hr-mail:button": "node scripts/hr-mail/button-server.js",
+    "irctc:finder": "node irctc-seat-finder/server.js",
+    "bulk-assign:button": "node scripts/bulk-lead-assign/button-server.js",
+    "bulk-assign:parse-test": "node scripts/bulk-lead-assign/test-parser.js"
   },
   "keywords": [],
   "author": "",

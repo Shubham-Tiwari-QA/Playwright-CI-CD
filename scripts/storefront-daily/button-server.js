@@ -247,10 +247,18 @@ server.listen(PORT, '127.0.0.1', () => {
 
   // Open browser on Windows.
   if (process.platform === 'win32') {
-    spawn('cmd', ['/c', 'start', '', page], {
-      windowsHide: true,
-      detached: true,
-      stdio: 'ignore',
-    }).unref();
+    try {
+      const browser = spawn('cmd', ['/c', 'start', '', page], {
+        windowsHide: true,
+        detached: true,
+        stdio: 'ignore',
+      });
+      // Some restricted Windows sessions block cmd spawning. The panel itself
+      // must stay alive even when the automatic browser open is unavailable.
+      browser.on('error', (err) => console.warn('Browser open skipped:', err.message));
+      browser.unref();
+    } catch (err) {
+      console.warn('Browser open skipped:', err.message);
+    }
   }
 });
