@@ -397,6 +397,16 @@ class UserPreferencePage {
 
   packageFor(type, kit) {
     const c = this.config;
+    // A package chosen in the control panel overrides the legacy fixed defaults.
+    // The UI limits the form type to the package category; the site still validates kit support.
+    if (c.selectedPackageId) {
+      return {
+        packageId: c.selectedPackageId,
+        packageLabel: c.selectedPackageLabel,
+        trackId: c.selectedPackageTrackId,
+        trackLabel: c.selectedPackageTrackLabel,
+      };
+    }
     if (type === 'group') {
       return kit === 'withkit'
         ? {

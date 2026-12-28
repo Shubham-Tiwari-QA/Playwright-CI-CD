@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 /**
- * Fetch Fresh + Repeat counts and ALWAYS send the email on every run.
+ * Main CRM daily report runner used by: npm run crm:report
+ * Fetches Fresh + Repeat, always sends detailed HTML email.
  * Assign Before is left unchanged. Repeat uses Last Call Before = today - 7.
+ * Headless by default. Set CRM_HEADED=1 for a visible browser.
  */
 const fs = require('fs');
 const path = require('path');
@@ -72,7 +74,6 @@ async function main() {
   const sevenAgo = addDaysToKey(today, -7);
   const dateLabel = formatDMonYYYY(sevenAgo);
 
-  // Default headless for Task Scheduler reliability. CRM_HEADED=1 for visible debug.
   const browser = await launchCrmBrowser({ slowMo: 220 });
   const context = await newCrmContext(browser);
   const page = await context.newPage();
@@ -214,7 +215,7 @@ async function main() {
         dateFilterName: 'Select date range (Time filter / #leadsrange)',
         dateFrom: freshRange.startFmt,
         dateTo: freshRange.endFmt,
-        dateRangeDisplay: freshRangeDisplay,
+        dateRangeDisplay: freshRangeDisplay || `${freshRange.startFmt} - ${freshRange.endFmt}`,
         filters: [
           'Lead Type = Fresh Leads',
           'Time filter = Select date range',
@@ -246,11 +247,10 @@ async function main() {
     console.log(`Last Call Before: ${dateLabel}`);
     console.log(`Assign Before (unchanged): ${assignVal || '(empty)'}`);
     console.log('============================\n');
-    console.log('Sending detailed email report...');
+    console.log('Sending detailed template email...');
 
     const mail = await sendLeadReport(config, reportPayload, logger);
 
-    // Record latest send for logs; does NOT block future runs from emailing again.
     markSent(
       config.stateDir,
       {

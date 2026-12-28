@@ -12,6 +12,10 @@ const {
   sendDemoCompleteEmail,
   normalizeRecipients,
 } = require('./send-demo-complete-email');
+const {
+  fetchPackagesWithTracks,
+  cachePathForTarget,
+} = require('../subscription-flow/fetch-packages-with-tracks');
 
 const root = path.join(__dirname, '..', '..');
 const envPath = path.join(root, '.env');
@@ -59,6 +63,28 @@ function resolveTarget(raw) {
   const t = String(raw || 'stage').toLowerCase().trim();
   if (t === 'prod' || t === 'live' || t === 'production') return 'prod';
   return 'stage';
+}
+
+function readPackagesCache(target) {
+  const resolved = resolveTarget(target);
+  // Older Stage refreshes used this legacy filename; keep their list visible.
+  const paths = [cachePathForTarget(resolved)];
+  if (resolved === 'stage') paths.push(path.join(__dirname, '..', 'subscription-flow', 'packages-with-tracks.json'));
+  for (const cachePath of paths) {
+    if (!fs.existsSync(cachePath)) continue;
+    try {
+      return JSON.parse(fs.readFileSync(cachePath, 'utf8'));
+    } catch (_) {
+      // Try the next compatible cache file.
+    }
+  }
+  return null;
+}
+
+function cachedPackage(target, packageId) {
+  const data = readPackagesCache(target);
+  const list = (data && (data.allPackages || data.withTracks)) || [];
+  return list.find((item) => String(item.packageId) === String(packageId)) || null;
 }
 
 function envForTarget(target) {
@@ -114,8 +140,8 @@ function pushLog(line) {
 }
 
 /** Windows desktop pe browser kholo. EPERM-safe: write .url + explorer.exe */
-function openDesktopUrl(rawUrl) {
-  const { execFile, exec } = require('child_process');
+async function openDesktopUrl(rawUrl) {
+  const { execFile } = require('child_process');
   const os = require('os');
   const u = String(rawUrl || '').trim();
   if (!/^https?:\/\/[^\s]+$/i.test(u)) {
@@ -124,36 +150,38 @@ function openDesktopUrl(rawUrl) {
   const safe = u.replace(/"/g, '');
   const errors = [];
 
-  // 1) Internet shortcut + explorer (works when cmd spawn is EPERM)
+  const launch = (file, args, label) => new Promise((resolve) => {
+    try {
+      execFile(file, args, { windowsHide: false }, (err) => {
+        if (err) return resolve({ ok: false, error: `${label}:${err.message || err}` });
+        resolve({ ok: true, url: safe, via: label });
+      });
+    } catch (err) {
+      resolve({ ok: false, error: `${label}:${err && err.message ? err.message : err}` });
+    }
+  });
+
+  // 1) Internet shortcut + Explorer. Await callback: previously this returned
+  // success before Windows reported an EPERM/launch failure.
+  const urlFile = path.join(os.tmpdir(), 'classmonitor-user-pref-open.url');
   try {
-    const urlFile = path.join(os.tmpdir(), 'classmonitor-user-pref-open.url');
     fs.writeFileSync(urlFile, `[InternetShortcut]\r\nURL=${safe}\r\n`, 'utf8');
-    execFile(
-      'explorer.exe',
-      [urlFile],
-      { windowsHide: true },
-      (err) => {
-        if (err) console.warn('[user-pref-button] explorer url:', err.message || err);
-      }
-    );
-    return { ok: true, url: safe, via: 'explorer-url' };
+    const opened = await launch('explorer.exe', [urlFile], 'explorer-url');
+    if (opened.ok) return opened;
+    errors.push(opened.error);
   } catch (err) {
-    errors.push('explorer:' + (err && err.message ? err.message : err));
+    errors.push('explorer-url:' + (err && err.message ? err.message : err));
   }
 
-  // 2) Fallback: start / chrome
-  try {
-    const chrome =
-      process.env.CHROME_PATH ||
-      'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
-    const openCmd = fs.existsSync(chrome)
-      ? `start "" "${chrome}" "--new-window" "${safe}"`
-      : `start "" "${safe}"`;
-    exec(openCmd, { windowsHide: true }, () => {});
-    return { ok: true, url: safe, via: 'start' };
-  } catch (err) {
-    errors.push('start:' + (err && err.message ? err.message : err));
-  }
+  // 2) Fallback via cmd's built-in start, including a specific Chrome path
+  // when configured. cmd.exe must be used because `start` is not an .exe.
+  const chrome = process.env.CHROME_PATH || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+  const startArgs = fs.existsSync(chrome)
+    ? ['start', '""', chrome, '--new-window', safe]
+    : ['start', '""', safe];
+  const fallback = await launch('cmd.exe', ['/d', '/s', '/c', ...startArgs], 'cmd-start');
+  if (fallback.ok) return fallback;
+  errors.push(fallback.error);
 
   return { ok: false, error: errors.join(' | ') || 'open failed' };
 }
@@ -184,6 +212,21 @@ function sendJson(res, status, body) {
   res.end(payload);
 }
 
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let raw = '';
+    req.on('data', (chunk) => { raw += chunk; });
+    req.on('end', () => {
+      try {
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch (_) {
+        reject(new Error('Invalid JSON'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
 function upsertEnvKeys(updates) {
   let text = fs.existsSync(envPath) ? fs.readFileSync(envPath, 'utf8') : '';
   if (text && !text.endsWith('\n')) text += '\n';
@@ -207,26 +250,15 @@ function flowEnv(extra = {}) {
   return env;
 }
 
-function runPlaywright(envExtra) {
+function spawnPlaywright(command, args, env, useCmdFallback = false) {
   return new Promise((resolve) => {
-    const safe = path.join(root, 'scripts', 'playwright-safe.js');
-    const cli = fs.existsSync(safe)
-      ? safe
-      : path.join(root, 'node_modules', '@playwright', 'test', 'cli.js');
-    const args = fs.existsSync(safe)
-      ? ['test', 'tests/stagelearn/user-preference.spec.js', '--project=chromium', '--headed']
-      : [cli, 'test', 'tests/stagelearn/user-preference.spec.js', '--project=chromium', '--headed'];
-    const cmd = fs.existsSync(safe) ? process.execPath : process.execPath;
-    const finalArgs = fs.existsSync(safe) ? [safe, ...args] : args;
-
-    const child = spawn(cmd, finalArgs, {
+    const spawnCommand = useCmdFallback ? 'cmd.exe' : command;
+    const spawnArgs = useCmdFallback
+      ? ['/d', '/s', '/c', [command, ...args].map((v) => `"${String(v).replace(/"/g, '\\"')}"`).join(' ')]
+      : args;
+    const child = spawn(spawnCommand, spawnArgs, {
       cwd: root,
-      env: {
-        ...flowEnv(envExtra),
-        // Force headed UI even if parent was started Hidden
-        HEADED: '1',
-        PLAYWRIGHT_HEADED: '1',
-      },
+      env,
       windowsHide: false,
       detached: false,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -243,9 +275,33 @@ function runPlaywright(envExtra) {
       stderr += t;
       t.split(/\r?\n/).filter(Boolean).forEach(pushLog);
     });
-    child.on('error', (err) => resolve({ code: 1, stdout, stderr: String(err.message || err) }));
+    child.on('error', (err) => resolve({
+      code: 1, stdout, stderr: String(err.message || err), spawnError: true,
+    }));
     child.on('close', (code) => resolve({ code: code ?? 1, stdout, stderr }));
   });
+}
+
+async function runPlaywright(envExtra) {
+  const safe = path.join(root, 'scripts', 'playwright-safe.js');
+  const cli = fs.existsSync(safe)
+    ? safe
+    : path.join(root, 'node_modules', '@playwright', 'test', 'cli.js');
+  const args = fs.existsSync(safe)
+    ? [safe, 'test', 'tests/stagelearn/user-preference.spec.js', '--project=chromium', '--headed']
+    : [cli, 'test', 'tests/stagelearn/user-preference.spec.js', '--project=chromium', '--headed'];
+  const env = {
+    ...flowEnv(envExtra),
+    // Force a visible Chrome window even when the button server is hidden.
+    HEADED: '1',
+    PLAYWRIGHT_HEADED: '1',
+  };
+  let result = await spawnPlaywright(process.execPath, args, env);
+  if (result.spawnError && /eperm|einval|enoent/i.test(result.stderr || '')) {
+    pushLog('Direct process launch blocked; retrying through Windows command shell…');
+    result = await spawnPlaywright(process.execPath, args, env, true);
+  }
+  return result;
 }
 
 function parseJunit() {
@@ -282,8 +338,22 @@ function startJob(body = {}) {
     body.USER_PREF_TARGET || process.env.USER_PREF_TARGET || 'stage'
   );
   const targetEnv = envForTarget(target);
-  const formType = String(body.USER_PREF_FORM_TYPE || process.env.USER_PREF_FORM_TYPE || 'both');
+  let formType = String(body.USER_PREF_FORM_TYPE || process.env.USER_PREF_FORM_TYPE || 'both');
   const kitMode = String(body.USER_PREF_KIT_MODE || process.env.USER_PREF_KIT_MODE || 'both');
+  const demoTime = String(body.USER_PREF_DEMO_TIME || '').trim();
+  const packageId = String(body.USER_PREF_PACKAGE_ID || '').trim();
+  let packageLabel = String(body.USER_PREF_PACKAGE_LABEL || '').trim();
+  let packageTrackId = String(body.USER_PREF_PACKAGE_TRACK_ID || '').trim();
+  let packageTrackLabel = String(body.USER_PREF_PACKAGE_TRACK_LABEL || '').trim();
+  const chosenPackage = packageId ? cachedPackage(target, packageId) : null;
+  if (packageId && chosenPackage) {
+    packageLabel = chosenPackage.packageName;
+    const firstTrack = (chosenPackage.tracks || [])[0] || {};
+    packageTrackId = String(firstTrack.trackId || packageTrackId);
+    packageTrackLabel = String(firstTrack.trackName || packageTrackLabel);
+    if (chosenPackage.kind === 'group') formType = 'group';
+    else if (chosenPackage.kind === '1-1') formType = 'one';
+  }
   const steps = String(body.USER_PREF_STEPS || process.env.USER_PREF_STEPS || 'all')
     .toLowerCase()
     .trim();
@@ -347,6 +417,8 @@ function startJob(body = {}) {
   pushLog('Steps: ' + (steps || 'all'));
   pushLog('Form: ' + formType);
   pushLog('Kit: ' + kitMode);
+  if (/^\d{2}:\d{2}$/.test(demoTime)) pushLog('Preferred demo time: ' + demoTime);
+  if (packageId) pushLog(`Package: ${packageLabel || packageId} (${packageId})`);
   if (phone) {
     pushLog(
       (hasManualPhone ? 'Phone (entered): ' : 'Phone (random): ') + phone
@@ -361,17 +433,18 @@ function startJob(body = {}) {
     pushLog('Auto mail ON but recipients empty — mail skip hogi');
   }
 
-  // Click pe turant desktop Chrome kholo (visible proof + popup block bypass)
+  // Click pe desktop Chrome kholo (visible proof + popup block bypass)
   const previewUrl = firstStepUrl(target, steps);
-  const opened = openDesktopUrl(previewUrl);
-  if (opened.ok) pushLog('Opened desktop browser → ' + previewUrl);
-  else pushLog('Desktop browser open failed: ' + (opened.error || 'unknown'));
 
   setImmediate(async () => {
     try {
+      // The control panel opens this URL in the user's click handler. Launching
+      // Explorer from Node is blocked by some Windows security policies.
+      pushLog('Live browser requested → ' + previewUrl);
       upsertEnvKeys({
         USER_PREF_FORM_TYPE: formType,
         USER_PREF_KIT_MODE: kitMode,
+        USER_PREF_DEMO_TIME: demoTime,
         USER_PREF_TARGET: target,
         USER_PREF_BASE_URL: targetEnv.USER_PREF_BASE_URL,
       });
@@ -380,6 +453,11 @@ function startJob(body = {}) {
         ...targetEnv,
         USER_PREF_FORM_TYPE: formType,
         USER_PREF_KIT_MODE: kitMode,
+        USER_PREF_DEMO_TIME: demoTime,
+        USER_PREF_PACKAGE_ID: packageId,
+        USER_PREF_PACKAGE_LABEL: packageLabel,
+        USER_PREF_PACKAGE_TRACK_ID: packageTrackId,
+        USER_PREF_PACKAGE_TRACK_LABEL: packageTrackLabel,
         USER_PREF_STEPS: steps || 'all',
       };
       if (phone) {
@@ -461,17 +539,35 @@ function startJob(body = {}) {
   return { started: true, alreadyRunning: false };
 }
 
-const server = http.createServer((req, res) => {
+const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || '/', `http://127.0.0.1:${PORT}`);
 
   if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
     const file = path.join(publicDir, 'index.html');
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     return res.end(fs.readFileSync(file));
   }
 
   if (req.method === 'GET' && url.pathname === '/api/health') {
     return sendJson(res, 200, { ok: true, port: PORT, service: 'user-preference-button' });
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/packages') {
+    const target = resolveTarget(url.searchParams.get('target'));
+    const cached = readPackagesCache(target);
+    return sendJson(res, 200, cached
+      ? { ok: true, ...cached }
+      : { ok: true, target, allPackages: [], note: 'Package list not loaded yet. Click Refresh packages.' });
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/packages/refresh') {
+    try {
+      const body = await readBody(req);
+      const data = await fetchPackagesWithTracks({ target: resolveTarget(body.target) });
+      return sendJson(res, 200, { ok: true, ...data });
+    } catch (err) {
+      return sendJson(res, 500, { ok: false, error: String(err && err.message ? err.message : err) });
+    }
   }
 
   if (req.method === 'GET' && url.pathname === '/api/config') {
@@ -523,14 +619,14 @@ const server = http.createServer((req, res) => {
   if (req.method === 'POST' && url.pathname === '/api/open-url') {
     let raw = '';
     req.on('data', (c) => (raw += c));
-    req.on('end', () => {
+    req.on('end', async () => {
       let body = {};
       try {
         body = raw ? JSON.parse(raw) : {};
       } catch (_) {
         return sendJson(res, 400, { ok: false, error: 'Invalid JSON' });
       }
-      const opened = openDesktopUrl(body.url);
+      const opened = await openDesktopUrl(body.url);
       return sendJson(res, opened.ok ? 200 : 400, opened);
     });
     return;

@@ -180,7 +180,10 @@ class DemoPage {
     );
     const schedule = preferredScheduleNow({ minutesBehind });
     const preferredDate = schedule.preferredDate;
-    const preferredTime = schedule.preferredTime;
+    const manualTime = String(config.demoPreferredTime || '').trim();
+    const preferredTime = /^\d{2}:\d{2}$/.test(manualTime)
+      ? manualTime
+      : schedule.preferredTime;
     console.log(
       `Demo schedule → ${preferredDate} ${preferredTime}` +
         (minutesBehind ? ` (${minutesBehind} min behind)` : '')

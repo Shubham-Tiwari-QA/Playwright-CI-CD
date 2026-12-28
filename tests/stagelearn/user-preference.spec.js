@@ -280,6 +280,7 @@ test.describe('User Preference enrollment @stagelearn @user-preference', () => {
               packageId: filled.packageId,
               packageLabel: filled.packageLabel,
               parentPhone: config.phone10,
+              demoId: state.demoId,
             });
             expect(completed.success).toBe(true);
             writeRunState(

@@ -51,6 +51,17 @@ That runs once a day on the Jenkins controller clock (around 9 AM). Change the h
 
 Expected daily count: **6 tests** (Home, Login, Playgroup, Nursery, Grammar live, Hindi live).
 
+## Email on build complete
+
+After every build, Jenkins emails:
+
+- Status, Total / Passed / Failed / Pass %
+- Links to Test Result + HTML Report
+- Attachment: `playwright-report-storefront.zip` (full Playwright HTML report)
+- Attachment: `storefront-execution-summary.txt`
+
+Recipient: job parameter `SF_EMAIL_TO` (default `shubham@classmonitor.com`). Change it under **Configure** or **Build with Parameters**.
+
 ## Local run
 
 ```powershell

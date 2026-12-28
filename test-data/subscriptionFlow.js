@@ -20,11 +20,14 @@ function env(name, fallback = '') {
  */
 function resolveAdminBase() {
   const target = env('FLOW_TARGET', 'stage').toLowerCase();
-  const explicit = env('FLOW_ADMIN_BASE_URL');
-  if (explicit) return explicit.replace(/\/$/, '');
+  // Never let the Stage URL stored in .env leak into a Production run.
+  // The local console keeps FLOW_ADMIN_BASE_URL at the active-tab URL, but
+  // a direct CLI/Jenkins run can still inherit the Stage value from .env.
   if (target === 'prod' || target === 'live' || target === 'production') {
     return 'https://classmonitor.com';
   }
+  const explicit = env('FLOW_ADMIN_BASE_URL');
+  if (explicit) return explicit.replace(/\/$/, '');
   const login = env('STAGELEARN_ADMIN_LOGIN_URL');
   if (login) {
     try {

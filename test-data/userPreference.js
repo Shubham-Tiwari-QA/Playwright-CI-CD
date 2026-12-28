@@ -145,6 +145,7 @@ function loadUserPreferenceConfig() {
     teacherOtp,
     demoTeacherId,
     demoMinutesBehind,
+    demoPreferredTime: env('USER_PREF_DEMO_TIME', ''),
     testTeacherNamePattern: env('LIVE_TEST_TEACHER_PATTERN', 'test'),
     adminEmail,
     adminPassword,
@@ -170,6 +171,12 @@ function loadUserPreferenceConfig() {
     executiveLabel: isProd
       ? env('USER_PREF_LIVE_EXECUTIVE', env('USER_PREF_EXECUTIVE', 'Shubham QA'))
       : env('USER_PREF_EXECUTIVE', 'Shubham Tiwari QA'),
+
+    // Optional package picked from the local control-panel dropdown.
+    selectedPackageId: env('USER_PREF_PACKAGE_ID', ''),
+    selectedPackageLabel: env('USER_PREF_PACKAGE_LABEL', ''),
+    selectedPackageTrackId: env('USER_PREF_PACKAGE_TRACK_ID', ''),
+    selectedPackageTrackLabel: env('USER_PREF_PACKAGE_TRACK_LABEL', ''),
 
     // Without kit (1-1)
     onePackageId: env('USER_PREF_ONE_PACKAGE_ID', '63'),

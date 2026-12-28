@@ -200,6 +200,13 @@
     </div>
 
     <div class="section">
+      <div class="section-title">Demo schedule</div>
+      <label class="field-label" for="demoTime">Preferred demo time</label>
+      <input type="time" id="demoTime" step="900" />
+      <p class="hint">Optional. Use the same 15-minute slots as Admin. Leave blank for the automatic live time.</p>
+    </div>
+
+    <div class="section">
       <div class="section-title">Notification</div>
       <label class="mail-row">
         <input type="checkbox" id="mailAuto" checked />
@@ -223,6 +230,18 @@
       <option value="withkit">With kit only</option>
     </select>
 
+    <div class="section">
+      <div class="section-title">Package</div>
+      <label class="field-label" for="packageSelect">Registered packages</label>
+      <select id="packageSelect">
+        <option value="">Automatic package (existing form/kit selection)</option>
+      </select>
+      <div class="row">
+        <button class="mini" type="button" id="refreshPackagesBtn">Refresh packages</button>
+      </div>
+      <p class="hint" id="packageHint">Loading registered packages…</p>
+    </div>
+
     <div class="run-sticky">
       <button id="runBtn" type="button">Run selected workflow</button>
     </div>
@@ -238,6 +257,10 @@
     const envBadge = document.getElementById('envBadge');
     const mailToEl = document.getElementById('mailTo');
     const mailAutoEl = document.getElementById('mailAuto');
+    const packageSelect = document.getElementById('packageSelect');
+    const packageHint = document.getElementById('packageHint');
+    const refreshPackagesBtn = document.getElementById('refreshPackagesBtn');
+    let packages = [];
     let target = 'stage';
     let lastPhase = 'idle';
     // Refresh = fresh start: sirf isi page session ke baad start huye runs dikhao
@@ -269,6 +292,21 @@
     function selectedSteps() {
       return [...document.querySelectorAll('#stepBox input[data-step]:checked')]
         .map((el) => el.getAttribute('data-step'));
+    }
+
+    // Open from the user's click, not from the local Node server. Some Windows
+    // security policies allow Chrome navigation but block server-side Explorer.
+    function openFirstWorkflowPage(steps) {
+      const first = steps[0];
+      const cfg = ENV[target];
+      let path = (STEP_LINKS[first] || [])[0];
+      if (first === 'preference') {
+        path = document.getElementById('formType').value === 'group'
+          ? '/user-preference/group'
+          : '/user-preference/one';
+      }
+      if (!path) return false;
+      return Boolean(window.open(cfg.base + path, '_blank', 'noopener,noreferrer'));
     }
 
     function refreshLinks() {
@@ -322,7 +360,65 @@
       envBadge.className = 'badge' + (cfg.liveClass ? ' live' : '');
       runBtn.classList.toggle('live', cfg.liveClass);
       refreshLinks();
+      loadPackages();
     }
+
+    function selectedPackage() {
+      return packages.find((p) => String(p.packageId) === packageSelect.value) || null;
+    }
+
+    function renderPackages(data) {
+      packages = (data.allPackages || data.withTracks || []).filter((p) => p && p.packageId && p.packageName);
+      const previous = packageSelect.value;
+      packageSelect.innerHTML = '<option value="">Automatic package (existing form/kit selection)</option>';
+      packages.forEach((p) => {
+        const opt = document.createElement('option');
+        opt.value = String(p.packageId);
+        const tracks = Number(p.trackCount || 0);
+        opt.textContent = `[${p.kind || 'package'}] ${p.packageName}` + (tracks ? ` · ${tracks} track${tracks === 1 ? '' : 's'}` : '');
+        packageSelect.appendChild(opt);
+      });
+      if (packages.some((p) => String(p.packageId) === previous)) packageSelect.value = previous;
+      const synced = data.fetchedAt ? ` Last synced: ${new Date(data.fetchedAt).toLocaleString()}.` : '';
+      packageHint.textContent = packages.length
+        ? `${packages.length} registered packages available for ${target === 'prod' ? 'Production' : 'Stage'}.${synced}`
+        : (data.note || 'No package cache yet. Click Refresh packages.');
+    }
+
+    async function loadPackages() {
+      packageHint.textContent = 'Loading registered packages…';
+      try {
+        const res = await fetch('/api/packages?target=' + encodeURIComponent(target));
+        renderPackages(await res.json());
+      } catch (_) {
+        packageHint.textContent = 'Package list could not be loaded. Click Refresh packages.';
+      }
+    }
+
+    packageSelect.addEventListener('change', () => {
+      const pkg = selectedPackage();
+      if (!pkg) return;
+      // A selected package runs only on the compatible form; the selected kit remains under user control.
+      if (pkg.kind === 'group') document.getElementById('formType').value = 'group';
+      else if (pkg.kind === '1-1') document.getElementById('formType').value = 'one';
+    });
+
+    refreshPackagesBtn.addEventListener('click', async () => {
+      refreshPackagesBtn.disabled = true;
+      packageHint.textContent = 'Refreshing packages from ' + (target === 'prod' ? 'Production' : 'Stage') + '…';
+      try {
+        const res = await fetch('/api/packages/refresh', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Refresh failed');
+        renderPackages(data);
+      } catch (e) {
+        packageHint.textContent = 'Refresh failed: ' + String(e.message || e);
+      } finally {
+        refreshPackagesBtn.disabled = false;
+      }
+    });
 
     document.querySelectorAll('#targetTabs button').forEach((btn) => {
       btn.onclick = () => applyTarget(btn.getAttribute('data-target'));
@@ -407,6 +503,7 @@
       }
       const phone = digits10(document.getElementById('phoneNumber').value);
       const altPhone = digits10(document.getElementById('altPhoneNumber').value);
+      const demoTime = document.getElementById('demoTime').value;
       if (phone && !/^[6-9]\d{9}$/.test(phone)) {
         setStatus('Enter a valid 10-digit Indian mobile (starts with 6–9), or leave blank.', 'bad');
         return;
@@ -415,10 +512,15 @@
         setStatus('Alternate mobile must be a valid 10-digit Indian number, or leave blank.', 'bad');
         return;
       }
+      const browserOpened = openFirstWorkflowPage(steps);
       runBtn.disabled = true;
       lastPhase = 'idle';
       const label = target === 'prod' ? 'Production' : 'Stage';
       const mailTo = (mailToEl.value || '').trim();
+      const pkg = selectedPackage();
+      const packageSummary = pkg
+        ? '\nPackage: ' + pkg.packageName + ' (ID ' + pkg.packageId + ')'
+        : '\nPackage: automatic default';
       if (mailAutoEl.checked && !mailTo) {
         setStatus('Auto-mail ON hai — pehle Recipients me email add karo.', 'bad');
         runBtn.disabled = false;
@@ -426,6 +528,7 @@
       }
       setStatus(
         'Starting ' + label + ' workflow: ' + steps.join(' → ') +
+          packageSummary +
           (phone ? '\nPhone: ' + phone : '\nPhone: auto / last-run') +
           (mailAutoEl.checked ? '\nFull-flow email after finish → ' + mailTo : ''),
         'run'
@@ -435,10 +538,18 @@
           USER_PREF_TARGET: target,
           USER_PREF_FORM_TYPE: document.getElementById('formType').value,
           USER_PREF_KIT_MODE: document.getElementById('kitMode').value,
+          USER_PREF_DEMO_TIME: demoTime,
           USER_PREF_STEPS: steps.join(','),
           autoMail: !!mailAutoEl.checked,
           emailTo: mailTo,
         };
+        if (pkg) {
+          const firstTrack = (pkg.tracks || [])[0] || {};
+          payload.USER_PREF_PACKAGE_ID = String(pkg.packageId);
+          payload.USER_PREF_PACKAGE_LABEL = pkg.packageName || '';
+          payload.USER_PREF_PACKAGE_TRACK_ID = firstTrack.trackId || '';
+          payload.USER_PREF_PACKAGE_TRACK_LABEL = firstTrack.trackName || '';
+        }
         if (phone) {
           payload.USER_PREF_PHONE = phone;
           if (altPhone) payload.USER_PREF_ALT_PHONE = altPhone;
