@@ -1,10 +1,10 @@
 const { chromium } = require('playwright');
 
 /**
- * Launch browser for CRM automation.
- * Prefers installed Google Chrome so runs stay reliable without Playwright browser downloads.
- * Default: headless (works for npm + Task Scheduler).
- * Debug: set CRM_HEADED=1
+ * Launch Chromium for CRM automation.
+ * Prefers installed Google Chrome (stable on this machine) so Task Scheduler
+ * does not break when Playwright's bundled browser revision changes.
+ * Set CRM_HEADED=1 for visible debugging; default is headless for reliability.
  */
 async function launchCrmBrowser(options = {}) {
   const headed = String(process.env.CRM_HEADED || '').trim() === '1' || options.headed === true;

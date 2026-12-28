@@ -7,10 +7,8 @@
     "test": "node ./node_modules/@playwright/test/cli.js test tests/demo.e2e.spec.js tests/demo.validation.spec.js --project=chromium",
     "test:headed": "node ./node_modules/@playwright/test/cli.js test tests/demo.e2e.spec.js tests/demo.validation.spec.js --project=chromium --headed",
     "test:ci": "node ./node_modules/@playwright/test/cli.js test tests/demo.e2e.spec.js tests/demo.validation.spec.js --project=chromium",
-    "test:portal": "node ./node_modules/@playwright/test/cli.js test tests --project=chromium --grep-invert \"@demo|@storefront|@devcrm|@stagelearn|@database|@mysql\"",
+    "test:portal": "node ./node_modules/@playwright/test/cli.js test tests --project=chromium --grep-invert \"@demo|@storefront\"",
     "test:storefront": "node ./node_modules/@playwright/test/cli.js test tests/storefront --project=chromium",
-    "storefront:email": "node scripts/storefront-daily/send-report-email.js",
-    "storefront:button": "node scripts/storefront-daily/button-server.js",
     "test:all": "node ./node_modules/@playwright/test/cli.js test --project=chromium",
     "report": "playwright show-report",
     "crm:report": "node scripts/crm-daily-report/send-corrected-report.js",
@@ -69,7 +67,6 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
-    "mysql2": "^3.26.1",
     "nodemailer": "^7.0.13",
     "playwright": "^1.65.1"
   },
