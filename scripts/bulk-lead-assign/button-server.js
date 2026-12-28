@@ -1,5 +1,5 @@
 /**
- * WhatsApp paste → DEVCRM bulk lead assignment panel.
+ * Bulk lead assignment panel for staging and production CRM.
  * Start: npm run bulk-assign:button
  * Open:  http://127.0.0.1:5062
  */
@@ -52,6 +52,9 @@ http.createServer(async (req, res) => {
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
       return send(res, 200, 'text/html; charset=utf-8', fs.readFileSync(pagePath, 'utf8'));
     }
+    if (req.method === 'GET' && url.pathname === '/logo.png') {
+      return send(res, 200, 'image/png', fs.readFileSync(path.join(__dirname, 'public', 'logo.png')));
+    }
     if (req.method === 'GET' && url.pathname === '/api/health') {
       return sendJson(res, 200, {
         ok: true,
@@ -83,13 +86,13 @@ http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, ...parsed });
     }
     if (req.method === 'POST' && (url.pathname === '/api/preview' || url.pathname === '/api/assign')) {
-      if (running) return sendJson(res, 409, { ok: false, error: 'Another DEVCRM run is already in progress.' });
+      if (running) return sendJson(res, 409, { ok: false, error: 'Another request is already in progress. Please wait for it to finish.' });
       running = true;
       try {
         const body = await readJson(req);
         const text = String(body.text || '');
         const target = normalizeTarget(body.target);
-        if (!text.trim()) return sendJson(res, 400, { ok: false, error: 'WhatsApp chat paste empty hai.' });
+        if (!text.trim()) return sendJson(res, 400, { ok: false, error: 'Paste the assignment requests before continuing.' });
         // CRM lookup always searches every date; the date filter only applies to history.
         const data = url.pathname === '/api/preview'
           ? await previewPaste(text, target)

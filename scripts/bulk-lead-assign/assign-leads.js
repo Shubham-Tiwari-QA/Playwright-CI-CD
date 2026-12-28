@@ -32,7 +32,7 @@ function crmConfig(target = 'stage') {
   if (selected === 'live') {
     return {
       target: 'live',
-      label: 'Live',
+      label: 'Production',
       baseUrl: (process.env.BULK_ASSIGN_LIVE_URL || 'https://newcrm.classmonitor.com').replace(/\/$/, ''),
       email: process.env.BULK_ASSIGN_LIVE_EMAIL || process.env.CRM_USERNAME || process.env.DEVCRM_LOGIN_EMAIL,
       password: process.env.BULK_ASSIGN_LIVE_PASSWORD || process.env.CRM_PASSWORD || '',
@@ -43,7 +43,7 @@ function crmConfig(target = 'stage') {
 
   return {
     target: 'stage',
-    label: 'Stage',
+    label: 'Staging',
     baseUrl: (process.env.BULK_ASSIGN_CRM_URL || 'https://devcrm.classmonitor.com').replace(/\/$/, ''),
     email: process.env.BULK_ASSIGN_EMAIL || process.env.DEVCRM_LOGIN_EMAIL || process.env.CRM_USERNAME,
     password:
@@ -62,7 +62,7 @@ function sleep(ms) {
 
 async function login(page, config) {
   if (!config.email || !config.password) {
-    throw new Error(`${config.label || 'CRM'} login missing. Check Stage/Live credentials in .env`);
+    throw new Error(`${config.label || 'CRM'} credentials are not configured. Add them to the .env file.`);
   }
   await page.goto(`${config.baseUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.locator('#email').fill(config.email);
@@ -124,7 +124,7 @@ function leadNotFoundError(config, options = {}, lead = {}) {
   }
   return window
     ? `Lead not found in ${config.label} Lead Bank for ${window.name} (${window.label})`
-    : `Lead not found in ${config.label} Lead Bank`;
+    : `No lead with this phone number exists in the ${config.label} Lead Bank.`;
 }
 
 async function openLeadBank(page, config, options = {}) {
@@ -202,7 +202,7 @@ async function waitForSearchResult(page, phone, timeout = 40000) {
     if (state) return state;
     await sleep(300);
   }
-  throw new Error(`CRM search for ${phone} did not finish in time. Please try again.`);
+  throw new Error(`The CRM search for ${phone} timed out. Please try again.`);
 }
 
 async function searchLead(page, phone, options = {}) {
@@ -264,7 +264,7 @@ async function saveAssignment(page, hit, executive) {
     .catch(() => null);
   await page.getByRole('button', { name: /SAVE CHANGES/i }).click();
   const res = await saved;
-  if (!res.ok()) throw new Error(`CRM save failed with status ${res.status()}`);
+  if (!res.ok()) throw new Error(`CRM could not save the assignment (HTTP ${res.status()}).`);
   await select.waitFor({ state: 'hidden', timeout: 10000 }).catch(() => {});
   await Promise.race([refreshed, sleep(5000)]);
   await sleep(300);
@@ -293,7 +293,7 @@ async function assignLead(page, config, phone, executive, hit) {
     executive: executive.text,
     previous: hit.assignedTo,
     assignedTo: verify.assignedTo || '',
-    error: assigned ? '' : 'Assigned To did not update after save',
+    error: assigned ? '' : 'CRM did not confirm the new lead owner.',
   };
 }
 
@@ -324,15 +324,15 @@ async function runPaste(text, target, { assign = false, onProgress } = {}) {
         if (row.validPhone) lead = await openLead(page, config, row.phone);
         if (assign) {
           if (!row.validPhone) {
-            result = { ok: false, phone: row.phone, error: 'Invalid phone number' };
+            result = { ok: false, phone: row.phone, error: 'Invalid phone number. Enter a valid 10-digit number.' };
           } else if (match.status !== 'matched') {
             result = {
               ok: false,
               phone: row.phone,
               executive: row.executive,
               error: match.status === 'ambiguous'
-                ? `Ambiguous executive: ${(match.candidates || []).map((c) => c.text).join(', ')}`
-                : `Executive not found: ${row.executive || '(blank)'}`,
+                ? `Multiple CRM executives match: ${(match.candidates || []).map((c) => c.text).join(', ')}`
+                : row.executive ? `No CRM executive matches "${row.executive}".` : 'No executive name was provided for this lead.',
             };
           } else {
             result = await assignLead(page, config, row.phone, match.match, lead);
