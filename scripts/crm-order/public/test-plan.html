@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Test Plan · ClassMonitor QA</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="top"><div class="top-inner">
+    <a href="/"><img class="logo" src="/logo.png" alt="ClassMonitor" /></a>
+    <nav class="nav">
+      <a href="/">Workflow</a><a class="active" href="/test-plan">Test Plan</a>
+      <a href="/execution">Execution</a><a href="/evidence">Evidence</a><a href="/coverage">Coverage</a>
+    </nav>
+  </div></header>
+  <main class="page wide">
+    <div style="text-align:center">
+      <div class="eyebrow">Senior QA · Test Design</div>
+      <h1>CRM Order Test Plan</h1>
+      <p class="lead">Each case has a precondition, the action, and the expected result. Run the workflow from the Workflow page.</p>
+    </div>
+    <div id="cases"></div>
+  </main>
+  <script>
+    const cases = [
+      ['TC-01 Lead is found', 'A test lead exists in CRM for the phone on the Workflow page.', 'Open My Leads and search the phone.', 'The lead opens and the same phone is shown on the lead detail.'],
+      ['TC-02 Sale is created', 'The lead is open and the agent can call the lead.', 'Use Call Lead, set status to Sale, add two packages, save, and complete shipping.', 'A subscription request is created with the selected packages.'],
+      ['TC-03 Order is created in Stagelearn', 'The subscription request is waiting on the Stagelearn requests page.', 'Open the request and use Create Order, then confirm.', 'An order is created for the same phone and the request no longer shows Create Order.'],
+      ['TC-04 Report is sent', 'The order flow has finished.', 'Build the verification sheet and email the report.', 'The report email is sent to the configured recipient.'],
+      ['TC-05 Wrong phone is not used', 'The configured phone is missing from every CRM tab.', 'Start the workflow.', 'The run stops with a lead-not-found error. No other lead is opened.'],
+      ['TC-06 Package and track match', 'Package 2 has tracks in CRM.', 'Select package 2 and its track on the Workflow page.', 'The sale form uses the same package and track values.'],
+    ];
+    document.getElementById('cases').innerHTML = cases.map((c, i) => `<article class="case"><h2>${c[0]}</h2><p><b>Precondition:</b> ${c[1]}</p><p><b>Steps:</b> ${c[2]}</p><p><b>Expected:</b> ${c[3]}</p></article>`).join('');
+  </script>
+</body>
+</html>

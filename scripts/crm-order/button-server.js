@@ -27,6 +27,21 @@ process.on('unhandledRejection', (err) => {
 
 const PORT = Number(process.env.CRM_ORDER_BUTTON_PORT || 5057);
 const publicDir = path.join(__dirname, 'public');
+const historyPath = path.join(root, 'reports', 'crm-order-runs.json');
+const PAGES = {
+  '/': 'index.html',
+  '/index.html': 'index.html',
+  '/test-plan': 'test-plan.html',
+  '/execution': 'execution.html',
+  '/evidence': 'evidence.html',
+  '/coverage': 'coverage.html',
+};
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.png': 'image/png',
+};
 const jenkinsUrl = (process.env.JENKINS_URL || 'http://127.0.0.1:8080').replace(/\/$/, '');
 const jenkinsJob =
   process.env.JENKINS_CRM_ORDER_JOB || 'ClassMonitor-CRM-Order-CI';
@@ -185,6 +200,29 @@ function sendJson(res, status, body) {
 function serveFile(res, filePath, contentType) {
   res.writeHead(200, { 'Content-Type': contentType });
   res.end(fs.readFileSync(filePath));
+}
+
+function readHistory() {
+  try { return JSON.parse(fs.readFileSync(historyPath, 'utf8')); } catch { return []; }
+}
+
+function recordRun() {
+  const result = job.result || {};
+  const runs = readHistory();
+  runs.unshift({
+    startedAt: job.startedAt,
+    finishedAt: job.finishedAt,
+    phone: job.phone || result.phone || '',
+    ok: job.phase === 'ok',
+    passed: result.passed || 0,
+    failed: result.failed || 0,
+    total: result.total || 0,
+    emailSent: !!result.emailSent,
+    mailOnly: !!result.mailOnly,
+    error: job.error || null,
+  });
+  fs.mkdirSync(path.dirname(historyPath), { recursive: true });
+  fs.writeFileSync(historyPath, JSON.stringify(runs.slice(0, 50), null, 1));
 }
 
 function readBody(req) {
@@ -662,6 +700,7 @@ function startJob(form, mode = 'flow') {
     } finally {
       job.running = false;
       job.finishedAt = new Date().toISOString();
+      try { recordRun(); } catch (err) { console.error('history', err && err.message); }
     }
   });
 
@@ -671,12 +710,18 @@ function startJob(form, mode = 'flow') {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || '/', `http://127.0.0.1:${PORT}`);
 
-  if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
-    return serveFile(
-      res,
-      path.join(publicDir, 'index.html'),
-      'text/html; charset=utf-8'
-    );
+  if (req.method === 'GET' && PAGES[url.pathname]) {
+    return serveFile(res, path.join(publicDir, PAGES[url.pathname]), TYPES['.html']);
+  }
+
+  if (req.method === 'GET' && /^\/[a-z0-9._-]+\.(css|js|png)$/i.test(url.pathname)) {
+    const file = path.join(publicDir, path.basename(url.pathname));
+    const type = TYPES[path.extname(file).toLowerCase()];
+    if (type && fs.existsSync(file)) return serveFile(res, file, type);
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/history') {
+    return sendJson(res, 200, { ok: true, runs: readHistory() });
   }
 
   if (req.method === 'GET' && url.pathname === '/api/config') {
