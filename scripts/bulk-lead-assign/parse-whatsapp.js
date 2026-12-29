@@ -4,8 +4,8 @@
  *   [9:20 AM, 12/28/2026] Name: 9876543210 please assign to Shalini Gupta
  */
 
-const ASSIGN_RE =
-  /(?:please|kindly)?\s*assign(?:\s+this)?(?:\s+leads?)?\s+to\s+([A-Za-z][A-Za-z .'-]{0,60})/i;
+const ASSIGN_VERB_RE = /\b(?:please|pls|plz|kindly\s+)?(?:re)?(?:as+ig+n\w*|asign\w*)\b/i;
+const ASSIGN_TARGET_RE = /\b(?:into|to|for)\s+([A-Za-z][A-Za-z .'-]{0,60})/i;
 
 const HEADER_RE =
   /^\[(?:\d{1,2}:\d{2}(?::\d{2})?\s*[AP]M,\s*)?\d{1,2}\/\d{1,2}\/\d{2,4}(?:,\s*\d{1,2}:\d{2}(?::\d{2})?\s*[AP]M)?\]\s+[^:]+:\s*/i;
@@ -83,10 +83,13 @@ function cleanExecutiveName(raw) {
 }
 
 function extractExecutive(text) {
-  const cleaned = stripMentions(text);
-  const match = cleaned.match(ASSIGN_RE);
-  if (!match) return '';
-  return cleanExecutiveName(match[1]);
+  const cleaned = stripMentions(text).replace(/\s+/g, ' ').trim();
+  const verb = cleaned.match(ASSIGN_VERB_RE);
+  if (!verb) return '';
+  const after = cleaned.slice(verb.index + verb[0].length);
+  const target = after.match(ASSIGN_TARGET_RE);
+  if (!target) return '';
+  return cleanExecutiveName(target[1].replace(/\b(please|kindly|pls|thanks|thank you)\b.*$/i, ''));
 }
 
 const DATE_FILTERS = {
@@ -165,6 +168,43 @@ function splitMessages(text) {
   return messages;
 }
 
+function senderPhone(header) {
+  const match = String(header || '').match(/\]\s+([^:]+):/);
+  if (!match) return null;
+  const normalized = normalizePhone(match[1]);
+  return normalized.valid ? { raw: match[1].trim(), phone: normalized.phone, valid: true } : null;
+}
+
+// Pair each phone with the assignment line that follows it, so one WhatsApp
+// message can request different executives for different leads.
+function assignmentGroups(message) {
+  const groups = [];
+  let pending = [];
+  let lines = [];
+
+  const flush = (executive) => {
+    groups.push({ phones: pending, executive, source: lines.join('\n').trim() });
+    pending = [];
+    lines = [];
+  };
+
+  const sender = senderPhone(message.header);
+  String(message.body || '').split('\n').forEach((line, index) => {
+    const found = extractPhones(line);
+    if (index === 0 && !found.length && sender && extractExecutive(line)) {
+      pending.push(sender);
+      lines.push(`${sender.raw}: ${line}`.trim());
+    } else {
+      pending.push(...found.filter((p) => !pending.some((x) => x.phone === p.phone)));
+      lines.push(line);
+    }
+    const executive = extractExecutive(line);
+    if (executive && pending.length) flush(executive);
+  });
+  if (pending.length || lines.some((l) => l.trim())) flush('');
+  return groups;
+}
+
 function parseWhatsAppPaste(text, options = {}) {
   const dateFilter = normalizeDateFilter(options);
   const window = dateFilterWindow(dateFilter, options.now || new Date());
@@ -178,38 +218,36 @@ function parseWhatsAppPaste(text, options = {}) {
       skippedOld += 1;
       return;
     }
-    const body = message.body || '';
-    const phones = extractPhones(body);
-    const executive = extractExecutive(body);
+    assignmentGroups(message).forEach(({ phones, executive, source }) => {
+      if (!phones.length && !executive) return;
 
-    if (!phones.length && !executive) return;
+      if (phones.length && !executive) {
+        warnings.push({
+          type: 'missing-executive',
+          messageIndex: index + 1,
+          text: source.slice(0, 180),
+          phones: phones.map((p) => p.phone),
+        });
+      }
+      if (!phones.length && executive) {
+        warnings.push({
+          type: 'missing-phone',
+          messageIndex: index + 1,
+          text: source.slice(0, 180),
+          executive,
+        });
+      }
 
-    if (phones.length && !executive) {
-      warnings.push({
-        type: 'missing-executive',
-        messageIndex: index + 1,
-        text: body.trim().slice(0, 180),
-        phones: phones.map((p) => p.phone),
-      });
-    }
-    if (!phones.length && executive) {
-      warnings.push({
-        type: 'missing-phone',
-        messageIndex: index + 1,
-        text: body.trim().slice(0, 180),
-        executive,
-      });
-    }
-
-    phones.forEach((item) => {
-      rows.push({
-        phone: item.phone,
-        rawPhone: item.raw,
-        validPhone: item.valid,
-        executive,
-        source: body.trim().slice(0, 240),
-        messageIndex: index + 1,
-        messageDate: message.date ? message.date.toISOString() : '',
+      phones.forEach((item) => {
+        rows.push({
+          phone: item.phone,
+          rawPhone: item.raw,
+          validPhone: item.valid,
+          executive,
+          source: source.slice(0, 240),
+          messageIndex: index + 1,
+          messageDate: message.date ? message.date.toISOString() : '',
+        });
       });
     });
   });

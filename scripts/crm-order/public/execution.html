@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Execution · ClassMonitor QA</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="top"><div class="top-inner">
+    <a href="/"><img class="logo" src="/logo.png" alt="ClassMonitor" /></a>
+    <nav class="nav">
+      <a href="/">Workflow</a><a href="/test-plan">Test Plan</a>
+      <a class="active" href="/execution">Execution</a><a href="/evidence">Evidence</a><a href="/coverage">Coverage</a>
+    </nav>
+  </div></header>
+  <main class="page wide">
+    <div style="text-align:center">
+      <div class="eyebrow">Senior QA · Live Run</div>
+      <h1>Execution Monitor</h1>
+      <p class="lead">Watch the current run, see each checkpoint, and open the log without leaving the console.</p>
+    </div>
+    <div class="grid2" id="stats"></div>
+    <section class="case" style="margin-top:14px">
+      <h2>Checkpoints</h2>
+      <table>
+        <thead><tr><th>Step</th><th>What is checked</th><th>Status</th></tr></thead>
+        <tbody id="steps"></tbody>
+      </table>
+    </section>
+    <div id="status" class="status idle"><div class="label">Current status</div><div class="value" id="statusText">Loading…</div></div>
+    <div id="log" class="log">Waiting…</div>
+  </main>
+  <script src="/qa.js"></script>
+  <script>
+    const steps = [
+      ['CRM login', 'Agent can sign in to CRM'],
+      ['Lead search', 'Configured phone is found'],
+      ['Sale and packages', 'Sale is saved with two packages'],
+      ['Shipping', 'Shipping form is submitted'],
+      ['Stagelearn order', 'Create Order completes for the same phone'],
+      ['Report email', 'Verification report is emailed'],
+    ];
+    function paint(data) {
+      const result = data.result || {};
+      const running = !!data.running;
+      const done = data.phase === 'ok' || data.phase === 'bad';
+      document.getElementById('stats').innerHTML = [
+        ['Phase', running ? 'Running' : (data.phase || 'idle')],
+        ['Phone', data.phone || result.phone || '—'],
+        ['Passed', result.total ? `${result.passed || 0}/${result.total}` : '—'],
+        ['Email', result.emailSent ? 'Sent' : (done ? 'Not sent' : '—')],
+      ].map(([k, v]) => `<div class="stat"><div class="muted">${k}</div><b>${v}</b></div>`).join('');
+      document.getElementById('steps').innerHTML = steps.map((s, i) => {
+        let state = pill(null, 'Not started');
+        if (running) state = pill(null, i === 0 ? 'In progress' : 'Waiting');
+        if (done && (result.ok || data.phase === 'ok')) state = pill(true, 'Pass');
+        if (done && !(result.ok || data.phase === 'ok')) state = pill(false, i < 5 ? 'Check log' : 'Not confirmed');
+        return `<tr><td>${s[0]}</td><td>${s[1]}</td><td>${state}</td></tr>`;
+      }).join('');
+      const box = document.getElementById('status');
+      const text = document.getElementById('statusText');
+      if (running) { box.className = 'status running'; text.textContent = 'Workflow is running'; }
+      else if (data.phase === 'ok') { box.className = 'status ok'; text.textContent = 'Last run passed'; }
+      else if (data.phase === 'bad') { box.className = 'status bad'; text.textContent = data.error || 'Last run failed'; }
+      else { box.className = 'status idle'; text.textContent = 'Idle. Start a run from the Workflow page.'; }
+      document.getElementById('log').textContent = (data.logs || []).join('\n') || 'No log yet.';
+    }
+    async function tick() {
+      try { paint(await (await fetch('/api/status', { cache: 'no-store' })).json()); }
+      catch (_) { document.getElementById('statusText').textContent = 'Service is unavailable.'; }
+    }
+    tick();
+    setInterval(tick, 1500);
+  </script>
+</body>
+</html>

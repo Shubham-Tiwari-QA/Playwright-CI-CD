@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Evidence · ClassMonitor QA</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="top"><div class="top-inner">
+    <a href="/"><img class="logo" src="/logo.png" alt="ClassMonitor" /></a>
+    <nav class="nav">
+      <a href="/">Workflow</a><a href="/test-plan">Test Plan</a>
+      <a href="/execution">Execution</a><a class="active" href="/evidence">Evidence</a><a href="/coverage">Coverage</a>
+    </nav>
+  </div></header>
+  <main class="page wide">
+    <div style="text-align:center">
+      <div class="eyebrow">Senior QA · Results</div>
+      <h1>Run Evidence</h1>
+      <p class="lead">Each finished run is kept here with phone, result, and whether the report email was sent.</p>
+    </div>
+    <section class="case">
+      <table>
+        <thead><tr><th>When</th><th>Phone</th><th>Result</th><th>Tests</th><th>Email</th></tr></thead>
+        <tbody id="rows"><tr><td colspan="5">Loading…</td></tr></tbody>
+      </table>
+    </section>
+  </main>
+  <script src="/qa.js"></script>
+  <script>
+    async function load() {
+      const data = await (await fetch('/api/history', { cache: 'no-store' })).json();
+      const rows = data.runs || [];
+      document.getElementById('rows').innerHTML = rows.length ? rows.map((r) => `<tr>
+        <td>${fmt(r.finishedAt || r.startedAt)}</td>
+        <td>${r.phone || '—'}</td>
+        <td>${pill(!!r.ok, r.ok ? 'Pass' : 'Fail')}</td>
+        <td>${r.total ? `${r.passed || 0}/${r.total}` : '—'}</td>
+        <td>${r.emailSent ? 'Sent' : 'No'}</td>
+      </tr>`).join('') : '<tr><td colspan="5">No finished runs yet. Run the workflow once to create evidence.</td></tr>';
+    }
+    load().catch(() => { document.getElementById('rows').innerHTML = '<tr><td colspan="5">Could not load run history.</td></tr>'; });
+  </script>
+</body>
+</html>

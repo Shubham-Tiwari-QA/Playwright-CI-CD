@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Coverage · ClassMonitor QA</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="top"><div class="top-inner">
+    <a href="/"><img class="logo" src="/logo.png" alt="ClassMonitor" /></a>
+    <nav class="nav">
+      <a href="/">Workflow</a><a href="/test-plan">Test Plan</a>
+      <a href="/execution">Execution</a><a href="/evidence">Evidence</a><a class="active" href="/coverage">Coverage</a>
+    </nav>
+  </div></header>
+  <main class="page wide">
+    <div style="text-align:center">
+      <div class="eyebrow">Senior QA · Scope</div>
+      <h1>Coverage Matrix</h1>
+      <p class="lead">What this automation checks, and what a tester still has to review by hand.</p>
+    </div>
+    <section class="case">
+      <table>
+        <thead><tr><th>Area</th><th>Covered by the workflow</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr><td>CRM login</td><td>Signs in with the saved CRM account</td><td><span class="pill pass">Automated</span></td></tr>
+          <tr><td>Lead search</td><td>Searches the configured phone across lead tabs</td><td><span class="pill pass">Automated</span></td></tr>
+          <tr><td>Sale packages</td><td>Adds package 1, package 2 and track</td><td><span class="pill pass">Automated</span></td></tr>
+          <tr><td>Shipping</td><td>Fills name, email, address and pincode</td><td><span class="pill pass">Automated</span></td></tr>
+          <tr><td>Stagelearn order</td><td>Creates and confirms the order</td><td><span class="pill pass">Automated</span></td></tr>
+          <tr><td>Report email</td><td>Builds the sheet and sends the report</td><td><span class="pill pass">Automated</span></td></tr>
+          <tr><td>Payment capture</td><td>Payment gateway success and failure</td><td><span class="pill wait">Manual</span></td></tr>
+          <tr><td>Live environment</td><td>Same flow against live CRM and ClassMonitor</td><td><span class="pill wait">Manual</span></td></tr>
+          <tr><td>Negative data</td><td>Invalid phone, missing package, incomplete address</td><td><span class="pill wait">Manual</span></td></tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
+</body>
+</html>

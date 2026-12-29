@@ -188,6 +188,36 @@ test('assignment history is saved and filtered by target and date', () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('lead phone used as WhatsApp sender and follow-up requests are paired with their own executive', () => {
+  const chat = `[7:08 PM, 12/28/2026] Aparna CM:
+6000000101
+Kindly assign this to Abhay Singh
+[7:37 PM, 12/28/2026] 6000000102: please assign to Abhishek Chouhan
++91 6000000103
+please assign to Abhishek Khandal`;
+  const parsed = parseWhatsAppPaste(chat);
+  const byPhone = Object.fromEntries(parsed.rows.map((row) => [row.phone, row.executive.toLowerCase()]));
+  assert.deepStrictEqual(byPhone, {
+    6000000101: 'abhay singh',
+    6000000102: 'abhishek chouhan',
+    6000000103: 'abhishek khandal',
+  });
+});
+
+test('assignment lines tolerate typos, into, and extra words', () => {
+  assert.strictEqual(extractExecutive('6000000104 please asign to ABHAY').toLowerCase(), 'abhay');
+  assert.strictEqual(extractExecutive('6000000105 - pls assign to tanya saini').toLowerCase(), 'tanya saini');
+  assert.strictEqual(extractExecutive('Please assign this number to Abhishek thakur').toLowerCase(), 'abhishek thakur');
+  assert.strictEqual(extractExecutive('Please assign these leads into Prince Gupta').toLowerCase(), 'prince gupta');
+  assert.strictEqual(extractExecutive('please assign this lead to shreya agrawal').toLowerCase(), 'shreya agrawal');
+  const chat = `[11:10 AM, 12/29/2026] Iti Jaagi: 6000000106
+6000000107
+Please assign these leads into Prince Gupta`;
+  const parsed = parseWhatsAppPaste(chat);
+  assert.deepStrictEqual(parsed.rows.map((row) => row.phone).sort(), ['6000000106', '6000000107']);
+  assert.ok(parsed.rows.every((row) => row.executive.toLowerCase() === 'prince gupta'));
+});
+
 test('executive matcher handles case, first name, and ambiguity', () => {
   assert.strictEqual(matchExecutive('Shalini gupta', executives).match.value, '305');
   assert.strictEqual(matchExecutive('Sandeep tawar', executives).match.value, '516');
