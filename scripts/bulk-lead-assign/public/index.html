@@ -79,6 +79,12 @@
     }
     textarea:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); }
     .field-foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+    .detected { display: none; margin-top: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--subtle); padding: 12px 14px; font-size: 13px; }
+    .detected.show { display: block; }
+    .detected strong { font-weight: 600; }
+    .detected .hint { margin: 6px 0 8px; color: var(--muted); }
+    .detected label { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; cursor: pointer; }
+    .detected input { margin-top: 4px; accent-color: var(--brand); }
     code { background: var(--subtle); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; font-size: 12px; color: var(--text); }
 
     .segmented { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; background: #f3f4f6; border-radius: 8px; }
@@ -138,7 +144,11 @@
     .badge.bad { background: var(--bad-soft); color: var(--bad); }
 
     .filter { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; }
-    select { border: 1px solid #d1d5db; border-radius: 6px; padding: 7px 10px; background: var(--surface); color: var(--text); }
+    select, .filter input { border: 1px solid #d1d5db; border-radius: 6px; padding: 7px 10px; background: var(--surface); color: var(--text); font: inherit; }
+    .filter[hidden], .filter [hidden] { display: none; }
+    .filter .btn { padding: 6px 12px; line-height: 20px; }
+    tr.day td, tr.day:hover td { background: var(--brand-soft); color: var(--brand-dark); font-size: 13px; font-weight: 600; padding: 8px 20px; }
+    tr.day td span { color: var(--muted); font-weight: 500; margin-left: 8px; }
 
     #log {
       margin: 0; padding: 16px 20px; max-height: 220px; overflow: auto; white-space: pre-wrap;
@@ -200,6 +210,11 @@
             <span>Example: <code>9876543210 please assign to Sandeep Tawar</code></span>
             <span id="charCount">0 characters</span>
           </div>
+          <div id="detected" class="detected" aria-live="polite">
+            <strong id="detectedSummary"></strong>
+            <p class="hint" id="senderHint">WhatsApp shows the sender's number before the colon when the contact is not saved. These numbers are skipped. Tick a number only if it is also a lead.</p>
+            <div id="senderList"></div>
+          </div>
         </div>
       </section>
 
@@ -219,7 +234,7 @@
           <ol class="steps">
             <li>Paste the assignment requests.</li>
             <li>Validate to confirm leads and executives.</li>
-            <li>Assign the matched leads in CRM.</li>
+            <li>Assign the matched leads in CRM. Leads with a missing executive or number are skipped.</li>
           </ol>
         </div>
       </aside>
@@ -230,6 +245,14 @@
         <div>
           <h2>Results</h2>
           <p class="muted" id="summary">No assignment requests have been processed yet.</p>
+        </div>
+        <div class="filter" id="resultFilterWrap" hidden>
+          <label for="resultFilter" class="muted">Show</label>
+          <select id="resultFilter">
+            <option value="all">All leads</option>
+            <option value="ok" id="resultOkOption">Assigned</option>
+            <option value="bad" id="resultBadOption">Skipped or failed</option>
+          </select>
         </div>
       </div>
       <div class="stats" id="stats">
@@ -249,6 +272,52 @@
             </tr>
           </thead>
           <tbody id="rows"><tr><td class="empty" colspan="5">Results will appear here after you validate or assign leads.</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card stack">
+      <div class="card-head">
+        <div>
+          <h2>Skipped leads</h2>
+          <p class="muted" id="skippedSummary">Loading skipped leads…</p>
+        </div>
+        <div class="filter">
+          <label for="skippedReason" class="muted">Reason</label>
+          <select id="skippedReason">
+            <option value="all">All reasons</option>
+            <option value="lead-not-found">Lead not found</option>
+            <option value="executive-not-found">Executive not found</option>
+            <option value="multiple-matches">Multiple matches</option>
+            <option value="executive-missing">Executive missing</option>
+            <option value="invalid-phone">Invalid number</option>
+            <option value="error">CRM error</option>
+          </select>
+          <label for="skippedFilter" class="muted">Period</label>
+          <select id="skippedFilter">
+            <option value="all">All time</option>
+            <option value="today">Today</option>
+            <option value="yesterday">Yesterday</option>
+            <option value="last7" selected>Last 7 days</option>
+            <option value="custom">Specific date</option>
+          </select>
+          <input type="date" id="skippedDate" aria-label="Date" hidden />
+          <span class="muted" id="skippedRangeLabel"></span>
+          <button id="skippedExport" class="btn btn-secondary" type="button" disabled>Export CSV</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Time</th>
+              <th scope="col">Phone number</th>
+              <th scope="col">Requested executive</th>
+              <th scope="col">Status</th>
+              <th scope="col">Reason</th>
+            </tr>
+          </thead>
+          <tbody id="skippedRows"></tbody>
         </table>
       </div>
     </section>
@@ -334,15 +403,15 @@
       $('log').scrollTop = $('log').scrollHeight;
     }
 
-    function showDateRange() {
-      const offsets = dateOffsets[dateFilter()];
-      if (!offsets) { $('dateRangeLabel').textContent = ''; return; }
+    function showDateRange(filter = dateFilter(), labelId = 'dateRangeLabel') {
+      const offsets = dateOffsets[filter];
+      if (!offsets) { $(labelId).textContent = ''; return; }
       const day = (offset) => {
         const d = new Date();
         d.setDate(d.getDate() + offset);
         return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
       };
-      $('dateRangeLabel').textContent = offsets[0] === offsets[1] ? day(offsets[0]) : `${day(offsets[0])} – ${day(offsets[1])}`;
+      $(labelId).textContent = offsets[0] === offsets[1] ? day(offsets[0]) : `${day(offsets[0])} – ${day(offsets[1])}`;
     }
 
     function setTarget(next) {
@@ -358,13 +427,21 @@
       $('targetNote').classList.toggle('live', target === 'live');
     }
 
+    const includedSenders = new Set();
+    let shownSenders = [];
+    let detectTimer = null;
+    let detectRequest = 0;
+
     function status(row) {
+      if (row.pending) return { type: '', label: 'Pending' };
       if (row.resultOk === true) return { type: 'ok', label: 'Assigned' };
-      if (row.resultOk === false) return { type: 'bad', label: 'Failed', detail: row.resultText };
+      if (row.resultOk === false) return row.skipped
+        ? { type: 'warn', label: 'Skipped', detail: row.resultText }
+        : { type: 'bad', label: 'Failed', detail: row.resultText };
       if (!row.validPhone) return { type: 'warn', label: 'Invalid number', detail: 'Enter a valid 10-digit phone number.' };
       if (!row.executive) return { type: 'warn', label: 'Executive missing', detail: 'No executive name was found for this lead.' };
       if (row.matchStatus === 'ambiguous') return { type: 'warn', label: 'Multiple matches', detail: (row.candidates || []).join(', ') };
-      if (row.matchStatus === 'unmatched') return { type: 'warn', label: 'Executive not found', detail: 'This name does not match any CRM executive.' };
+      if (row.matchStatus === 'unmatched') return { type: 'warn', label: 'Executive not found', detail: row.matchError || 'This name does not match any CRM executive.' };
       if (row.leadFound === false) return { type: 'warn', label: 'Lead not found', detail: row.leadError || '' };
       if (row.matchStatus === 'matched' && row.leadFound) return { type: 'ok', label: 'Ready' };
       return { type: '', label: 'Pending' };
@@ -393,9 +470,16 @@
       td.textContent = message;
     }
 
+    let lastRender = null;
+    const isProblem = (row) => ['warn', 'bad'].includes(status(row).type);
+
     function render(rows, summary, mode) {
       const list = rows || [];
       const body = $('rows');
+      lastRender = { rows: list, mode };
+      if (mode === 'parsed') $('resultFilter').value = 'all';
+      const view = $('resultFilter').value;
+      $('resultFilterWrap').hidden = !list.length || mode === 'parsed';
       $('summary').textContent = summary;
       if (!list.length) {
         $('stats').classList.remove('show');
@@ -403,12 +487,15 @@
         return;
       }
       body.replaceChildren();
-      let ok = 0;
+      const ok = list.filter((row) => status(row).type === 'ok').length;
+      const bad = list.filter(isProblem).length;
       list.forEach((row) => {
         const s = status(row);
-        if (s.type === 'ok') ok += 1;
+        if ((view === 'ok' && s.type !== 'ok') || (view === 'bad' && !isProblem(row))) return;
         const tr = body.insertRow();
-        addCell(tr, row.phone, 'mono');
+        const phoneCell = addCell(tr, row.phone, 'mono');
+        if (row.isSender) addSub(phoneCell, 'Sender number included');
+        else if (row.sender) addSub(phoneCell, `Sent by ${row.sender}`);
         addCell(tr, row.executive);
         addCell(tr, row.matchedExecutive);
         const owner = addCell(tr, row.leadFound ? (row.currentAssignedTo || 'Unassigned') : '');
@@ -420,12 +507,30 @@
         cell.append(badge);
         addSub(cell, s.detail);
       });
+      if (view !== 'all' && !body.rows.length) {
+        emptyRow(body, 5, view === 'bad' ? 'No leads were skipped in these results.' : 'No leads match this filter.');
+      }
+      shownSenders.filter((x) => view === 'all' && !x.included).forEach((x) => {
+        const tr = body.insertRow();
+        addCell(tr, x.phone, 'mono');
+        addCell(tr, '');
+        addCell(tr, '');
+        addCell(tr, '');
+        const cell = tr.insertCell();
+        const badge = document.createElement('span');
+        badge.className = 'badge';
+        badge.textContent = 'Sender skipped';
+        cell.append(badge);
+        addSub(cell, 'WhatsApp sender number');
+      });
       $('stats').classList.toggle('show', mode !== 'parsed');
       $('statTotal').textContent = list.length;
       $('statOk').textContent = ok;
-      $('statBad').textContent = list.length - ok;
+      $('statBad').textContent = bad;
+      $('resultOkOption').textContent = `${mode === 'assign' ? 'Assigned' : 'Ready to assign'} (${ok})`;
+      $('resultBadOption').textContent = `${mode === 'assign' ? 'Skipped or failed' : 'Needs attention'} (${bad})`;
       $('statOkLabel').textContent = mode === 'assign' ? 'Assigned' : 'Ready to assign';
-      $('statBadLabel').textContent = mode === 'assign' ? 'Failed' : 'Needs attention';
+      $('statBadLabel').textContent = mode === 'assign' ? 'Skipped or failed' : 'Needs attention';
     }
 
     async function request(url, body) {
@@ -440,13 +545,74 @@
         throw new Error('Unable to reach the server. Make sure the application is running.');
       }
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || data.ok === false) throw new Error(data.error || 'The request could not be completed.');
+      if (!res.ok || data.ok === false) {
+        const err = new Error(data.error || 'The request could not be completed.');
+        err.status = res.status;
+        throw err;
+      }
       return data;
+    }
+
+    function withResults(rows, results) {
+      const byPhone = Object.fromEntries((results || []).map((r) => [r.phone, r]));
+      return (rows || []).map((row) => {
+        const result = byPhone[row.phone];
+        return {
+          ...row,
+          resultOk: !!(result && result.ok),
+          skipped: !!(result && result.skipped),
+          resultText: result ? result.error : 'No result was returned for this lead.',
+          currentAssignedTo: result && result.assignedTo ? result.assignedTo : row.currentAssignedTo,
+        };
+      });
+    }
+
+    let loggedResults = 0;
+    function logResults(results) {
+      results.slice(loggedResults).forEach((r) => log(`${r.phone}: ${r.ok ? `assigned to ${r.executive}` : `${r.skipped ? 'skipped' : 'failed'}. ${r.error}`}`));
+      loggedResults = Math.max(loggedResults, results.length);
+    }
+
+    async function followJob(id, mode, pending = []) {
+      let shown = 0;
+      loggedResults = 0;
+      let misses = 0;
+      for (;;) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        let job;
+        try {
+          ({ job } = await request(`/api/job?id=${encodeURIComponent(id)}`));
+          misses = 0;
+        } catch (err) {
+          misses += 1;
+          if (err.status === 404 || misses > 10) throw err;
+          continue;
+        }
+        if (job.done) {
+          if (job.error) throw new Error(job.error);
+          return job.data;
+        }
+        if (job.rows.length > shown) {
+          logResults(job.results);
+          shown = job.rows.length;
+          const done = mode === 'assign' ? withResults(job.rows, job.results) : job.rows;
+          const rest = pending.slice(shown).map((row) => ({ ...row, pending: true }));
+          render([...done, ...rest], `Processed ${shown} of ${plural(job.total, 'lead')}…`, mode === 'assign' ? 'assign' : 'check');
+        }
+      }
+    }
+
+    async function runJob(mode, text, pending) {
+      loggedResults = 0;
+      const includeSenders = [...includedSenders];
+      const started = await request(`/api/${mode}`, { text, target, includeSenders, background: true });
+      return started.jobId ? followJob(started.jobId, mode, pending) : started;
     }
 
     function setBusy(busy, activeId, busyLabel) {
       ['checkBtn', 'assignBtn', 'stageTab', 'liveTab', 'clearBtn'].forEach((id) => { $(id).disabled = busy; });
       $('paste').readOnly = busy;
+      $('senderList').querySelectorAll('input').forEach((box) => { box.disabled = busy; });
       const btn = $(activeId);
       if (busy) {
         btn.dataset.label = btn.textContent;
@@ -471,8 +637,55 @@
       return text;
     }
 
+    function showDetected(parsed) {
+      const senders = (parsed && parsed.senders) || [];
+      const leads = parsed ? parsed.rows.length : 0;
+      const skipped = senders.filter((x) => !x.included).length;
+      $('detected').classList.toggle('show', leads + skipped > 0);
+      $('detectedSummary').textContent = skipped
+        ? `${plural(leads + skipped, 'number')} found: ${plural(leads, 'lead')} to assign, ${plural(skipped, 'WhatsApp sender')} skipped`
+        : `${plural(leads, 'lead')} found to assign`;
+      $('senderHint').hidden = !senders.length;
+      $('senderList').replaceChildren(...senders.map((x) => {
+        const label = document.createElement('label');
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.value = x.phone;
+        box.checked = !!x.included;
+        box.disabled = $('paste').readOnly;
+        box.onchange = () => {
+          if (box.checked) includedSenders.add(x.phone); else includedSenders.delete(x.phone);
+          detect();
+        };
+        const span = document.createElement('span');
+        span.textContent = `Also assign sender ${x.rawPhone} to ${x.executive}`;
+        label.append(box, span);
+        return label;
+      }));
+    }
+
+    async function detect() {
+      clearTimeout(detectTimer);
+      const requestId = ++detectRequest;
+      const text = $('paste').value.trim();
+      if (!text) { includedSenders.clear(); showDetected(null); return; }
+      try {
+        const parsed = await request('/api/parse', { text, includeSenders: [...includedSenders] });
+        if (requestId !== detectRequest) return;
+        const present = new Set((parsed.senders || []).map((x) => x.phone));
+        [...includedSenders].forEach((p) => { if (!present.has(p)) includedSenders.delete(p); });
+        showDetected(parsed);
+      } catch {
+        if (requestId === detectRequest) showDetected(null);
+      }
+    }
+
     async function parseInput(text) {
-      const parsed = await request('/api/parse', { text });
+      clearTimeout(detectTimer);
+      detectRequest += 1;
+      const parsed = await request('/api/parse', { text, includeSenders: [...includedSenders] });
+      shownSenders = parsed.senders || [];
+      showDetected(parsed);
       if (!parsed.rows.length) {
         render([], 'No leads detected.', 'parsed');
         notice('No phone numbers were found. Check the pasted text and try again.', 'warn');
@@ -484,7 +697,11 @@
 
     function confirmAssign(count) {
       const dialog = $('confirmDialog');
-      $('confirmText').textContent = `${plural(count, 'lead')} will be processed in ${envName()}. Only leads with a matching CRM executive will be assigned.`;
+      $('confirmText').textContent = `${plural(count, 'lead')} will be processed in ${envName()}. Leads with a missing executive or number will be skipped, and the rest will be assigned.`;
+      const skippedSenders = shownSenders.filter((x) => !x.included).length;
+      const addedSenders = shownSenders.length - skippedSenders;
+      if (skippedSenders) $('confirmText').textContent += ` ${plural(skippedSenders, 'WhatsApp sender number')} will not be assigned.`;
+      if (addedSenders) $('confirmText').textContent += ` This includes ${plural(addedSenders, 'WhatsApp sender number')} you selected.`;
       dialog.returnValue = '';
       dialog.showModal();
       return new Promise((resolve) => {
@@ -525,17 +742,144 @@
       }
     }
 
+    let skippedRequest = 0;
+    let skippedList = [];
+    let skippedShown = [];
+    const reasonLabel = (key) => ([...$('skippedReason').options].find((o) => o.value === key) || { text: 'Other' }).text;
+    const skipStatus = (item) => (item.resolvedTo ? 'Assigned later' : item.status === 'failed' ? 'Failed' : 'Skipped');
+    const localDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+    function renderSkipped() {
+      const reason = $('skippedReason').value;
+      skippedShown = skippedList.filter((item) => reason === 'all' || item.category === reason);
+      $('skippedExport').disabled = !skippedShown.length;
+      $('skippedSummary').textContent = `${plural(skippedShown.length, 'skipped lead')} in ${envName()}`;
+      const body = $('skippedRows');
+      if (!skippedShown.length) {
+        emptyRow(body, 5, 'No skipped leads were recorded for the selected filters.');
+        return;
+      }
+      body.replaceChildren();
+      let day = '';
+      skippedShown.forEach((item) => {
+        const at = new Date(item.skippedAt);
+        if (item.day !== day) {
+          day = item.day;
+          const head = body.insertRow();
+          head.className = 'day';
+          const td = head.insertCell();
+          td.colSpan = 5;
+          td.textContent = at.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
+          const count = document.createElement('span');
+          count.textContent = plural(skippedShown.filter((x) => x.day === day).length, 'lead');
+          td.append(count);
+        }
+        const tr = body.insertRow();
+        const time = addCell(tr, at.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }));
+        if (item.attempts > 1) addSub(time, `${item.attempts} attempts`);
+        const phone = addCell(tr, item.phone, 'mono');
+        if (item.sender) addSub(phone, `Sent by ${item.sender}`);
+        addCell(tr, item.executive);
+        const cell = tr.insertCell();
+        const badge = document.createElement('span');
+        badge.className = `badge ${item.resolvedTo ? 'ok' : item.status === 'failed' ? 'bad' : 'warn'}`;
+        badge.textContent = skipStatus(item);
+        cell.append(badge);
+        if (item.resolvedTo) addSub(cell, `To ${item.resolvedTo}`);
+        addSub(addCell(tr, reasonLabel(item.category)), item.reason);
+      });
+    }
+
+    async function loadSkipped() {
+      const requestId = ++skippedRequest;
+      const filter = $('skippedFilter').value;
+      $('skippedDate').hidden = filter !== 'custom';
+      showDateRange(filter, 'skippedRangeLabel');
+      if (filter === 'custom' && !$('skippedDate').value) $('skippedDate').value = localDay(new Date());
+      try {
+        const data = await request('/api/skipped?' + new URLSearchParams({ target, dateFilter: filter, date: filter === 'custom' ? $('skippedDate').value : '' }));
+        if (requestId !== skippedRequest) return;
+        skippedList = data.skipped || [];
+        renderSkipped();
+      } catch (err) {
+        if (requestId !== skippedRequest) return;
+        skippedList = [];
+        skippedShown = [];
+        $('skippedExport').disabled = true;
+        $('skippedSummary').textContent = 'Skipped leads are unavailable.';
+        emptyRow($('skippedRows'), 5, err.message);
+      }
+    }
+
+    function exportSkipped() {
+      const quote = (v) => {
+        let text = String(v == null ? '' : v);
+        if (/^[=+\-@]/.test(text)) text = `'${text}`;
+        return `"${text.replace(/"/g, '""')}"`;
+      };
+      const lines = [['Date', 'Time', 'Phone number', 'Requested executive', 'Sent by', 'Status', 'Category', 'Reason', 'Attempts', 'Assigned later to']];
+      skippedShown.forEach((item) => lines.push([
+        item.day, new Date(item.skippedAt).toLocaleTimeString('en-IN'), item.phone, item.executive, item.sender,
+        skipStatus(item), reasonLabel(item.category), item.reason, item.attempts, item.resolvedTo,
+      ]));
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob(['\uFEFF' + lines.map((l) => l.map(quote).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+      const filter = $('skippedFilter').value;
+      link.download = `skipped-leads-${target}-${filter === 'custom' ? $('skippedDate').value : filter}.csv`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    }
+
+    function refreshLogs() {
+      loadHistory();
+      loadSkipped();
+    }
+
     function fail(err) {
       if (/…$/.test($('summary').textContent)) $('summary').textContent = 'The request did not complete.';
       notice(err.message, 'bad');
       log(`Error: ${err.message}`);
     }
 
-    $('paste').addEventListener('input', updateCount);
-    $('clearBtn').onclick = () => { $('paste').value = ''; updateCount(); $('paste').focus(); };
+    $('paste').addEventListener('input', () => {
+      updateCount();
+      clearTimeout(detectTimer);
+      detectTimer = setTimeout(detect, 300);
+    });
+    $('clearBtn').onclick = () => { $('paste').value = ''; updateCount(); detect(); $('paste').focus(); };
     $('dateFilter').onchange = () => { showDateRange(); loadHistory(); };
-    $('stageTab').onclick = () => { setTarget('stage'); loadHistory(); };
-    $('liveTab').onclick = () => { setTarget('live'); loadHistory(); };
+    $('resultFilter').onchange = () => { if (lastRender) render(lastRender.rows, $('summary').textContent, lastRender.mode); };
+    $('skippedFilter').onchange = loadSkipped;
+    $('skippedDate').onchange = loadSkipped;
+    $('skippedReason').onchange = renderSkipped;
+    $('skippedExport').onclick = exportSkipped;
+    $('stageTab').onclick = () => { setTarget('stage'); refreshLogs(); };
+    $('liveTab').onclick = () => { setTarget('live'); refreshLogs(); };
+
+    function showValidation(data) {
+      const ready = data.rows.filter((r) => status(r).type === 'ok').length;
+      const others = data.rows.length - ready;
+      render(data.rows, `Validation completed in ${envName(data.target)}.`, 'check');
+      const message = `${ready} of ${plural(data.rows.length, 'lead')} ready for assignment.${others && ready ? ` ${others} will be skipped.` : ''}`;
+      notice(message, others ? 'warn' : 'ok');
+      data.rows.forEach((row) => {
+        const s = status(row);
+        if (s.type !== 'ok') log(`${row.phone}: ${s.label}. ${s.detail || ''}`.trim());
+      });
+      log(`Validation completed. ${message}`);
+    }
+
+    function showAssignment(data) {
+      const results = data.results || [];
+      const assigned = data.assigned || 0;
+      const skipped = data.skipped || 0;
+      const failed = (data.failed || 0) - skipped;
+      render(withResults(data.rows, results), `Assignment completed in ${envName(data.target)}.`, 'assign');
+      const message = `${plural(assigned, 'lead')} assigned${skipped ? `, ${skipped} skipped` : ''}${failed ? `, ${failed} failed` : ''}.`;
+      notice(message, !skipped && !failed ? 'ok' : (assigned ? 'warn' : 'bad'));
+      logResults(results);
+      log(`Assignment completed. ${message}`);
+    }
 
     $('checkBtn').onclick = async () => {
       const text = readInput();
@@ -547,12 +891,7 @@
         const parsed = await parseInput(text);
         if (!parsed) return;
         render(parsed.rows, `${plural(parsed.rows.length, 'lead')} detected. Checking CRM…`, 'parsed');
-        const data = await request('/api/preview', { text, target });
-        const ready = data.rows.filter((r) => status(r).type === 'ok').length;
-        render(data.rows, `Validation completed in ${envName(data.target)}.`, 'check');
-        const message = `${ready} of ${plural(data.rows.length, 'lead')} ready for assignment.`;
-        notice(message, ready === data.rows.length ? 'ok' : 'warn');
-        log(`Validation completed. ${message}`);
+        showValidation(await runJob('preview', text, parsed.rows));
       } catch (err) {
         fail(err);
       } finally {
@@ -572,34 +911,16 @@
       }
       if (!parsed || !(await confirmAssign(parsed.rows.length))) return;
       setBusy(true, 'assignBtn', 'Assigning…');
-      notice(`Assigning leads in ${envName()}. Please keep this page open.`);
+      notice(`Assigning leads in ${envName()}. Leads that cannot be matched will be skipped.`);
       log(`Assignment started in ${envName()}.`);
       render(parsed.rows, `Processing ${plural(parsed.rows.length, 'lead')}…`, 'parsed');
       try {
-        const data = await request('/api/assign', { text, target });
-        const results = data.results || [];
-        const byPhone = Object.fromEntries(results.map((r) => [r.phone, r]));
-        const rows = (data.rows || []).map((row) => {
-          const result = byPhone[row.phone];
-          return {
-            ...row,
-            resultOk: !!(result && result.ok),
-            resultText: result ? result.error : 'No result was returned for this lead.',
-            currentAssignedTo: result && result.assignedTo ? result.assignedTo : row.currentAssignedTo,
-          };
-        });
-        const assigned = data.assigned || 0;
-        const failed = data.failed || 0;
-        render(rows, `Assignment completed in ${envName(data.target)}.`, 'assign');
-        const message = `${plural(assigned, 'lead')} assigned${failed ? `, ${failed} failed` : ''}.`;
-        notice(message, failed === 0 ? 'ok' : (assigned ? 'warn' : 'bad'));
-        results.forEach((r) => log(`${r.phone}: ${r.ok ? `assigned to ${r.executive}` : r.error}`));
-        log(`Assignment completed. ${message}`);
+        showAssignment(await runJob('assign', text, parsed.rows));
       } catch (err) {
         fail(err);
       } finally {
         setBusy(false, 'assignBtn');
-        loadHistory();
+        refreshLogs();
       }
     };
 
@@ -607,12 +928,34 @@
     setTarget('stage');
     showDateRange();
     updateCount();
-    loadHistory();
+    refreshLogs();
     request('/api/health').then((h) => {
       if (h.stage) ENVS.stage.url = h.stage;
       if (h.live) ENVS.live.url = h.live;
       setTarget(target);
+      if (h.running) resumeJob();
     }).catch(() => {});
+
+    async function resumeJob() {
+      const { job } = await request('/api/job').catch(() => ({}));
+      if (!job || job.done) return;
+      const assign = job.mode === 'assign';
+      const btn = assign ? 'assignBtn' : 'checkBtn';
+      setTarget(job.target);
+      shownSenders = job.senders || [];
+      setBusy(true, btn, assign ? 'Assigning…' : 'Validating…');
+      notice(`A request is still running in ${envName()}.`);
+      $('summary').textContent = `Processing ${plural(job.total, 'lead')}…`;
+      try {
+        const data = await followJob(job.id, job.mode);
+        if (assign) showAssignment(data); else showValidation(data);
+      } catch (err) {
+        fail(err);
+      } finally {
+        setBusy(false, btn);
+        refreshLogs();
+      }
+    }
   </script>
 </body>
 </html>

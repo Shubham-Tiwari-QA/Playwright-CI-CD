@@ -7,6 +7,7 @@ const assert = require('assert');
 const {
   parseWhatsAppPaste,
   matchExecutive,
+  matchRow,
   normalizePhone,
   extractExecutive,
   extractPhones,
@@ -232,12 +233,147 @@ test('executive matcher handles case, first name, and ambiguity', () => {
   assert.strictEqual(matchExecutive('Swati', executives).status, 'ambiguous');
 });
 
-const failed = results.filter((r) => !r.ok);
-console.log(JSON.stringify({
-  ok: failed.length === 0,
-  passed: results.filter((r) => r.ok).length,
-  failed: failed.length,
-  results,
-}, null, 2));
+const crmNames = ['Chandan Jha', 'Chandan Jha 1', 'Abhishek Kumar', 'Abhishek Kumar Mishra', 'Iti Jaggi',
+  'Abhishek Chouhan', 'HR', 'ravi', 'Abhay Singh', 'Left Employee - Team_Priyesh-shrivastava']
+  .map((text, i) => ({ value: String(i + 1), text }));
+const matched = (text) => {
+  const row = parseWhatsAppPaste(text).rows[0];
+  const m = matchRow(row, crmNames);
+  return m.match ? m.match.text : m.status;
+};
 
-if (failed.length) process.exit(1);
+test('executive matcher keeps number suffixes and ignores trailing words', () => {
+  assert.strictEqual(matched('6000000201 assign to Chandan Jha 1'), 'Chandan Jha 1');
+  assert.strictEqual(matched('6000000202 assign to Chandan Jha'), 'Chandan Jha');
+  assert.strictEqual(matched('6000000203 assign to Abhishek Kumar sale done'), 'Abhishek Kumar');
+  assert.strictEqual(matched('6000000204 assign to Abhishek Kumar Mishr'), 'Abhishek Kumar Mishra');
+  assert.strictEqual(matched('6000000205 assign to Shreya Verma'), 'unmatched');
+  assert.strictEqual(matched('6000000206 assign to Ravindra Kumar'), 'unmatched');
+  assert.ok(matchExecutive('Priyesh Shrivastava', crmNames).leftEmployee);
+});
+
+test('executive matcher accepts common spelling variants and request wording', () => {
+  assert.strictEqual(matched('6000000211 assign to Iti Jaagi'), 'Iti Jaggi');
+  assert.strictEqual(matched('6000000212 assign to Abhishek Chauhan'), 'Abhishek Chouhan');
+  assert.strictEqual(matched('6000000213 assign to @Abhay Singh'), 'Abhay Singh');
+  assert.strictEqual(matched('6000000214 @Someone Else please assign to Abhay Singh'), 'Abhay Singh');
+  assert.strictEqual(matched('6000000215 Abhay Singh ko assign kar do'), 'Abhay Singh');
+  assert.strictEqual(matched('6000000216 reassign from Iti Jaggi to Abhay Singh'), 'Abhay Singh');
+  assert.strictEqual(matched('6000000217 please assign to\nAbhay Singh'), 'Abhay Singh');
+  assert.strictEqual(matched('6000000218 assign to Mr. Abhay Singh asap'), 'Abhay Singh');
+});
+
+test('executive written before the numbers or in the next message is used', () => {
+  const pairs = (chat) => parseWhatsAppPaste(chat).rows.map((r) => `${r.phone}:${r.executive}`);
+  assert.deepStrictEqual(pairs('Assign to Abhay Singh\n6000000221\n6000000222\nAssign to Iti Jaggi\n6000000223'),
+    ['6000000221:Abhay Singh', '6000000222:Abhay Singh', '6000000223:Iti Jaggi']);
+  assert.deepStrictEqual(pairs('[10:00 AM, 12/30/2026] +91 90000 00001: assign these leads to Abhay Singh\n6000000224'),
+    ['6000000224:Abhay Singh']);
+  assert.deepStrictEqual(pairs('[10:00 AM, 12/30/2026] Sagar: 6000000225\n[10:01 AM, 12/30/2026] Sagar: assign to Abhay Singh'),
+    ['6000000225:Abhay Singh']);
+  assert.deepStrictEqual(pairs('30/12/2026, 14:05 - Sagar: 6000000226 assign to Abhay Singh'), ['6000000226:Abhay Singh']);
+});
+
+test('sender numbers are reported and assigned only when included', () => {
+  const chat = `[10:47 AM, 12/30/2026] +91 90000 00401: 6000000402 assign this lead to Iti Jaggi
+[10:47 AM, 12/30/2026] +91 90000 00403: 60000 00404
+6000000405
+60000 00406
+
+Please assign these leads to Abhay Singh`;
+  const parsed = parseWhatsAppPaste(chat);
+  assert.strictEqual(parsed.rows.length, 4);
+  assert.deepStrictEqual(parsed.senders.map((s) => [s.phone, s.executive, s.included]),
+    [['9000000401', 'Iti Jaggi', false], ['9000000403', 'Abhay Singh', false]]);
+  assert.strictEqual(parsed.rows[1].sender, '+91 90000 00403');
+
+  const all = parseWhatsAppPaste(chat, { includeSenders: ['9000000401', '9000000403'] });
+  assert.strictEqual(all.rows.length, 6);
+  assert.deepStrictEqual(all.rows.filter((r) => r.isSender).map((r) => `${r.phone}:${r.executive}`),
+    ['9000000401:Iti Jaggi', '9000000403:Abhay Singh']);
+  assert.deepStrictEqual(parseWhatsAppPaste('[10:00 AM, 12/30/2026] 6000000407: please assign to Abhay Singh').senders, []);
+});
+
+test('skipped leads are saved, grouped by day, and filtered by date', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const { recordAssignment, recordSkipped, listSkipped, readSkipped } = require('./history');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bulk-skipped-'));
+  const file = path.join(dir, 'skipped.json');
+  const hist = path.join(dir, 'history.json');
+  const now = new Date(2026, 11, 28, 15);
+  const at = (day, hour = 10) => new Date(2026, 11, day, hour).toISOString();
+  const add = (day, phone, extra = {}) => recordSkipped({
+    skippedAt: at(day), target: 'stage', phone, executive: 'Aarti Harpal',
+    reason: 'No lead with this phone number exists in the Staging Lead Bank.', ...extra,
+  }, file);
+  add(28, '9000000001');
+  add(28, '9000000001', { skippedAt: at(28, 12) });
+  add(27, '9000000002', { reason: 'No CRM executive matches "X".' });
+  add(10, '9000000003', { reason: 'timeout' });
+  add(28, '9000000004', { target: 'live' });
+  recordAssignment({ assignedAt: at(28, 13), target: 'stage', phone: '9000000001', executive: 'Aarti Harpal' }, hist);
+  const list = (dateFilter, date) => listSkipped({ target: 'stage', dateFilter, date, now }, file, hist);
+  const phones = (f, d) => list(f, d).map((x) => x.phone);
+  assert.deepStrictEqual(phones('today'), ['9000000001']);
+  assert.deepStrictEqual(phones('yesterday'), ['9000000002']);
+  assert.deepStrictEqual(phones('last7'), ['9000000001', '9000000002']);
+  assert.deepStrictEqual(phones('custom', '2026-12-10'), ['9000000003']);
+  assert.strictEqual(phones('all').length, 3);
+  const [first, second, third] = list('all');
+  assert.deepStrictEqual([first.day, first.attempts, first.category, first.resolvedTo], ['2026-12-28', 2, 'lead-not-found', 'Aarti Harpal']);
+  assert.strictEqual(second.category, 'executive-not-found');
+  assert.strictEqual(third.status, 'failed');
+
+  const runs = path.join(dir, 'runs.jsonl');
+  fs.writeFileSync(runs, [
+    JSON.stringify({ at: at(28), mode: 'assign', target: 'live', rows: [{ phone: '1', ok: true }, { phone: '2', ok: false, error: 'x' }] }),
+    JSON.stringify({ at: at(28), mode: 'preview', target: 'live', rows: [{ phone: '3', ok: false }] }),
+    'broken',
+  ].join('\n'));
+  assert.deepStrictEqual(readSkipped(path.join(dir, 'seeded.json'), runs).map((x) => x.phone), ['2']);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+async function testContinuation() {
+  const { processRows } = require('./assign-leads');
+  const chat = [
+    '6000000301 assign to Abhay Singh',
+    '6000000302 assign to Nobody Here',
+    '6000000303 assign to Iti Jaggi',
+    '600000030',
+    '6000000304 assign to Iti Jaggi',
+    '6000000305 assign to Iti Jaggi',
+  ].join('\n');
+  const ops = {
+    openLead: async (page, config, phone) => {
+      if (phone === '6000000304') throw new Error('timeout');
+      return { found: phone !== '6000000303', assignedTo: '' };
+    },
+    leadExecutives: async () => [],
+    assignLead: async (page, config, phone, executive, lead) => (lead.found
+      ? { ok: true, phone, executive: executive.text }
+      : { ok: false, skipped: true, phone, error: 'not found' }),
+  };
+  const out = await processRows(parseWhatsAppPaste(chat).rows, crmNames, { page: {}, config: { label: 'Staging' }, assign: true, ops });
+  assert.deepStrictEqual(out.results.map((r) => (r.ok ? 'ok' : r.skipped ? 'skip' : 'fail')),
+    ['ok', 'skip', 'skip', 'skip', 'fail', 'ok']);
+}
+
+testContinuation()
+  .then(() => results.push({ name: 'missing executives and leads are skipped and the rest continue', ok: true }))
+  .catch((err) => results.push({ name: 'missing executives and leads are skipped and the rest continue', ok: false, error: err.message }))
+  .then(report);
+
+function report() {
+  const failed = results.filter((r) => !r.ok);
+  console.log(JSON.stringify({
+    ok: failed.length === 0,
+    passed: results.filter((r) => r.ok).length,
+    failed: failed.length,
+    results,
+  }, null, 2));
+
+  if (failed.length) process.exit(1);
+}

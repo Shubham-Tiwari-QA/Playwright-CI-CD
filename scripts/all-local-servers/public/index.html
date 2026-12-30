@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>All Services · ClassMonitor QA</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="top-inner"><img class="logo" src="/logo.png" alt="ClassMonitor" /></div>
+  </header>
+
+  <main class="page">
+    <h1>All Services</h1>
+    <p class="lead">Start every local service with one click, or click a service name to start or open it.</p>
+
+    <section class="card">
+      <div class="master">
+        <button id="startAll" class="start-all" type="button" disabled>Start All Services</button>
+        <div class="summary">
+          <strong id="count">Checking services…</strong>
+          <div class="bar"><span id="bar"></span></div>
+          <p id="message" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+
+      <section class="sec">
+        <h2 class="sec-title">ClassMonitor services</h2>
+        <div id="main" class="grid"></div>
+      </section>
+      <section class="sec">
+        <h2 class="sec-title">Other tools and reports</h2>
+        <div id="other" class="grid"></div>
+      </section>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

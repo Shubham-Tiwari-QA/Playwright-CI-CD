@@ -10,7 +10,7 @@ const { chromium } = require('playwright');
 const { loadEnvFile } = require('../../utils/helpers');
 const {
   parseWhatsAppPaste,
-  matchExecutive,
+  matchRow,
   dateFilterWindow,
   normalizeDateFilter,
 } = require('./parse-whatsapp');
@@ -146,7 +146,28 @@ function searchBox(page) {
     .first();
 }
 
+async function readExecutiveOptions(page) {
+  const executives = await page.locator('#assignto option').evaluateAll((opts) =>
+    opts.map((o) => ({ value: o.value, text: (o.textContent || '').replace(/\s+/g, ' ').trim() }))
+  );
+  return executives.filter((x) => x.value && x.text);
+}
+
 async function loadExecutives(page, config) {
+  let lastError = new Error(`No executives were found in ${config.label} CRM.`);
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const executives = await readExecutives(page, config);
+      if (executives.length) return executives;
+    } catch (err) {
+      if (page.isClosed()) throw err;
+      lastError = err;
+    }
+  }
+  throw new Error(`Could not load the executive list from ${config.label} CRM. ${String(lastError.message).split('\n')[0]}`);
+}
+
+async function readExecutives(page, config) {
   await openLeadBank(page, config);
   const firstCheck = page.locator('input.leadCheck').first();
   if (await firstCheck.count()) {
@@ -156,9 +177,8 @@ async function loadExecutives(page, config) {
   const massBtn = page.locator('#massAssignment');
   await massBtn.click({ force: true });
   await page.locator('#assignto').waitFor({ state: 'visible', timeout: 15000 });
-  const executives = await page.locator('#assignto option').evaluateAll((opts) =>
-    opts.map((o) => ({ value: o.value, text: (o.textContent || '').trim() }))
-  );
+  await page.waitForFunction(() => [...document.querySelectorAll('#assignto option')].some((o) => o.value), null, { timeout: 10000 }).catch(() => {});
+  const executives = await readExecutiveOptions(page);
   const close = page.getByRole('button', { name: /^CLOSE$/i }).first();
   if (await close.isVisible().catch(() => false)) {
     await close.click().catch(() => {});
@@ -196,9 +216,11 @@ async function waitForSearchResult(page, phone, timeout = 40000) {
     const state = await page.evaluate((p) => {
       const rows = [...document.querySelectorAll('table tbody tr')].map((r) => r.innerText || '');
       if (rows.some((t) => t.includes(p))) return 'found';
-      if (rows.some((t) => /no leads found/i.test(t))) return 'none';
+      if (rows.some((t) => /no (?:leads?|data|records?|results?) (?:found|available)/i.test(t))) return 'none';
+      if (/\/login/.test(location.pathname)) return 'login';
       return '';
     }, phone).catch(() => '');
+    if (state === 'login') throw new Error('CRM session expired.');
     if (state) return state;
     await sleep(300);
   }
@@ -228,16 +250,23 @@ async function searchLead(page, phone, options = {}) {
 }
 
 async function openLead(page, config, phone) {
-  await page.goto(`${config.baseUrl}/admin/lead/leadbank?show=20&search=${encodeURIComponent(phone)}`, {
-    waitUntil: 'domcontentloaded',
-    timeout: 60000,
-  });
+  const url = `${config.baseUrl}/admin/lead/leadbank?show=20&search=${encodeURIComponent(phone)}`;
+  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  if (/\/login/.test(new URL(page.url()).pathname)) {
+    await login(page, config);
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  }
   await waitForSearchResult(page, phone);
   return readLead(page, phone);
 }
 
+function sameName(a, b) {
+  const norm = (v) => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  return norm(a) === norm(b);
+}
+
 function isAssignedTo(lead, executive) {
-  return lead.found && lead.assignedTo.toLowerCase() === executive.text.toLowerCase();
+  return !!lead.found && sameName(lead.assignedTo, executive.text);
 }
 
 function livewirePost(res, needle) {
@@ -245,7 +274,7 @@ function livewirePost(res, needle) {
   return /livewire/i.test(res.url()) && req.method() === 'POST' && (req.postData() || '').includes(needle);
 }
 
-async function saveAssignment(page, hit, executive) {
+async function openAssignModal(page, hit) {
   const assignBtn = hit.row.getByRole('button', { name: /^Assign$/i }).first();
   if (await assignBtn.isVisible().catch(() => false)) {
     await assignBtn.click();
@@ -254,16 +283,29 @@ async function saveAssignment(page, hit, executive) {
     await checkbox.check({ force: true });
     await page.locator('#massAssignment').click({ force: true });
   }
-
   const select = page.locator('#assignto');
   await select.waitFor({ state: 'visible', timeout: 20000 });
+  return select;
+}
+
+// The per-lead dialog can list executives that the bulk dialog does not.
+async function leadExecutives(page, hit) {
+  await openAssignModal(page, hit);
+  await page.waitForFunction(() => [...document.querySelectorAll('#assignto option')].some((o) => o.value), null, { timeout: 10000 }).catch(() => {});
+  return readExecutiveOptions(page);
+}
+
+async function saveAssignment(page, hit, executive) {
+  const select = page.locator('#assignto');
+  if (!(await select.isVisible().catch(() => false))) await openAssignModal(page, hit);
   await select.selectOption(executive.value);
-  const saved = page.waitForResponse((res) => livewirePost(res, 'submit_exec'), { timeout: 40000 });
+  const saved = page.waitForResponse((res) => livewirePost(res, 'submit_exec'), { timeout: 40000 }).catch(() => null);
   const refreshed = page
     .waitForResponse((res) => /leads-list/i.test(res.url()) && res.request().method() === 'POST', { timeout: 45000 })
     .catch(() => null);
   await page.getByRole('button', { name: /SAVE CHANGES/i }).click();
   const res = await saved;
+  if (!res) throw new Error('CRM did not respond after saving the assignment.');
   if (!res.ok()) throw new Error(`CRM could not save the assignment (HTTP ${res.status()}).`);
   await select.waitFor({ state: 'hidden', timeout: 10000 }).catch(() => {});
   await Promise.race([refreshed, sleep(5000)]);
@@ -282,7 +324,7 @@ async function verifyAssignment(page, config, phone, executive) {
 
 async function assignLead(page, config, phone, executive, hit) {
   if (!hit.found) {
-    return { ok: false, phone, executive: executive.text, error: leadNotFoundError(config) };
+    return { ok: false, skipped: true, phone, executive: executive.text, error: leadNotFoundError(config) };
   }
   await saveAssignment(page, hit, executive);
   const verify = await verifyAssignment(page, config, phone, executive);
@@ -302,73 +344,152 @@ async function assignOne(page, config, phone, executive) {
   return assignLead(page, config, phone, executive, hit);
 }
 
-async function runPaste(text, target, { assign = false, onProgress } = {}) {
-  const parsed = parseWhatsAppPaste(text);
-  const config = crmConfig(target);
-  const browser = await chromium.launch({
-    channel: config.channel,
-    headless: !config.headed,
-    args: config.headed ? ['--start-maximized'] : [],
-  });
-  try {
-    const page = await browser.newPage({ viewport: config.headed ? null : { width: 1440, height: 960 } });
-    await login(page, config);
-    const executives = await loadExecutives(page, config);
-    const rows = [];
-    const results = [];
-    for (const row of parsed.rows) {
-      const match = matchExecutive(row.executive, executives);
-      let lead = { found: false, assignedTo: '' };
-      let result = null;
-      try {
-        if (row.validPhone) lead = await openLead(page, config, row.phone);
-        if (assign) {
-          if (!row.validPhone) {
-            result = { ok: false, phone: row.phone, error: 'Invalid phone number. Enter a valid 10-digit number.' };
-          } else if (match.status !== 'matched') {
-            result = {
-              ok: false,
-              phone: row.phone,
-              executive: row.executive,
-              error: match.status === 'ambiguous'
-                ? `Multiple CRM executives match: ${(match.candidates || []).map((c) => c.text).join(', ')}`
-                : row.executive ? `No CRM executive matches "${row.executive}".` : 'No executive name was provided for this lead.',
-            };
-          } else {
-            result = await assignLead(page, config, row.phone, match.match, lead);
+function matchError(match, row) {
+  if (match.status === 'ambiguous') {
+    return `Multiple CRM executives match "${row.executive}": ${(match.candidates || []).map((c) => c.text).join(', ')}. Use the full name.`;
+  }
+  if (!row.executive) return 'No executive name was provided for this lead.';
+  if (match.leftEmployee) return `"${row.executive}" is listed as a left employee in CRM (${match.leftEmployee}).`;
+  const similar = (match.suggestions || []).length ? ` Similar names: ${match.suggestions.join(', ')}.` : '';
+  return `No CRM executive matches "${row.executive}".${similar}`;
+}
+
+const crmOps = { openLead, leadExecutives, assignLead };
+
+// Process every row independently: a missing lead or executive only skips that row.
+async function processRows(parsedRows, executives, { page, config, assign, onProgress, onRow, recover, ops = crmOps }) {
+  const rows = [];
+  const results = [];
+  const known = [...executives];
+  const checked = new Set();
+  let stopped = '';
+
+  const findLead = async (phone) => {
+    try {
+      return await ops.openLead(page, config, phone);
+    } catch (err) {
+      if (recover) page = await recover(page);
+      return ops.openLead(page, config, phone);
+    }
+  };
+
+  for (const row of parsedRows) {
+    let match = { status: 'missing', match: null, candidates: [] };
+    let lead = { found: false, assignedTo: '' };
+    let result = null;
+    try {
+      match = matchRow(row, known);
+      if (stopped) throw new Error(stopped);
+      if (row.validPhone) lead = await findLead(row.phone);
+
+      const key = String(row.executive || '').toLowerCase();
+      if (lead.found && match.status === 'unmatched' && !checked.has(key)) {
+        checked.add(key);
+        const extra = await ops.leadExecutives(page, lead).catch(() => []);
+        const ids = new Set(known.map((e) => String(e.value)));
+        known.push(...extra.filter((e) => !ids.has(String(e.value))));
+        match = matchRow(row, known);
+      }
+
+      if (assign) {
+        if (!row.validPhone) {
+          result = { ok: false, skipped: true, phone: row.phone, executive: row.executive, error: 'Invalid phone number. Enter a valid 10-digit number.' };
+        } else if (match.status !== 'matched') {
+          result = { ok: false, skipped: true, phone: row.phone, executive: row.executive, error: matchError(match, row) };
+        } else {
+          try {
+            result = await ops.assignLead(page, config, row.phone, match.match, lead);
+          } catch (err) {
+            if (recover) page = await recover(page);
+            const again = await ops.openLead(page, config, row.phone);
+            result = isAssignedTo(again, match.match)
+              ? { ok: true, phone: row.phone, executive: match.match.text, previous: lead.assignedTo, assignedTo: again.assignedTo, error: '' }
+              : await ops.assignLead(page, config, row.phone, match.match, again);
           }
         }
-      } catch (err) {
-        if (page.isClosed()) throw err;
-        const error = String(err.message || err).split('\n')[0];
-        if (assign) result = { ok: false, phone: row.phone, executive: match.match ? match.match.text : row.executive, error };
-        else lead = { ...lead, error };
       }
-      if (result) {
-        results.push(result);
-        if (typeof onProgress === 'function') onProgress(result);
+    } catch (err) {
+      let error = String((err && err.message) || err).split('\n')[0];
+      if (!stopped && recover) {
+        try {
+          page = await recover(page);
+        } catch (fatal) {
+          stopped = `Not processed. Could not reconnect to CRM: ${String(fatal.message || fatal).split('\n')[0]}`;
+          error = stopped;
+        }
       }
-      rows.push({
-        ...row,
-        matchStatus: !row.validPhone ? 'invalid-phone' : match.status,
-        matchedExecutive: match.match ? match.match.text : '',
-        matchedValue: match.match ? match.match.value : '',
-        candidates: (match.candidates || []).map((c) => c.text),
-        leadFound: !!lead.found,
-        currentAssignedTo: lead.assignedTo || '',
-        generatedAt: lead.generatedAt || '',
-        updatedAt: lead.updatedAt || '',
-        leadError: lead.error || (row.validPhone && !lead.found ? leadNotFoundError(config) : ''),
-      });
+      if (assign) result = { ok: false, phone: row.phone, executive: match.match ? match.match.text : row.executive, error };
+      lead = { ...lead, error };
     }
+    if (result) {
+      results.push(result);
+      if (typeof onProgress === 'function') {
+        try { onProgress(result); } catch (err) { console.error(err.message); }
+      }
+    }
+    const out = {
+      ...row,
+      executive: row.executive || (match.match ? match.match.text : ''),
+      matchStatus: !row.validPhone ? 'invalid-phone' : match.status,
+      matchError: row.validPhone && match.status !== 'matched' ? matchError(match, row) : '',
+      matchedExecutive: match.match ? match.match.text : '',
+      matchedValue: match.match ? match.match.value : '',
+      candidates: (match.candidates || []).map((c) => c.text),
+      leadFound: !!lead.found,
+      currentAssignedTo: lead.assignedTo || '',
+      generatedAt: lead.generatedAt || '',
+      updatedAt: lead.updatedAt || '',
+      leadError: lead.error || (row.validPhone && !lead.found ? leadNotFoundError(config) : ''),
+    };
+    rows.push(out);
+    if (typeof onRow === 'function') {
+      try { onRow(out, result); } catch (err) { console.error(err.message); }
+    }
+  }
+  return { rows, results, executives: known };
+}
+
+async function runPaste(text, target, { assign = false, onProgress, onRow, includeSenders } = {}) {
+  const parsed = parseWhatsAppPaste(text, { includeSenders });
+  const config = crmConfig(target);
+  let browser = null;
+  const close = async () => {
+    if (browser) await browser.close().catch(() => {});
+    browser = null;
+  };
+  const start = async () => {
+    browser = await chromium.launch({
+      channel: config.channel,
+      headless: !config.headed,
+      args: config.headed ? ['--start-maximized'] : [],
+    });
+    const page = await browser.newPage({ viewport: config.headed ? null : { width: 1440, height: 960 } });
+    page.setDefaultTimeout(30000);
+    await login(page, config);
+    return page;
+  };
+  let recoveries = 0;
+  const recover = async (page) => {
+    if (browser && browser.isConnected() && !page.isClosed()) return page;
+    if (recoveries >= 2) throw new Error('The CRM browser was closed.');
+    recoveries += 1;
+    await close();
+    return start();
+  };
+
+  try {
+    const page = await start();
+    const executives = await loadExecutives(page, config);
+    const done = await processRows(parsed.rows, executives, { page, config, assign, onProgress, onRow, recover });
+    const { results } = done;
     const data = {
       ok: true,
       target: config.target,
       label: config.label,
       crm: config.baseUrl,
-      executives: executives.map((e) => e.text),
+      executives: done.executives.map((e) => e.text),
       parsed,
-      rows,
+      rows: done.rows,
     };
     if (!assign) return data;
     return {
@@ -376,22 +497,24 @@ async function runPaste(text, target, { assign = false, onProgress } = {}) {
       dryRun: false,
       results,
       assigned: results.filter((r) => r.ok).length,
+      skipped: results.filter((r) => !r.ok && r.skipped).length,
       failed: results.filter((r) => !r.ok).length,
     };
   } finally {
-    await browser.close();
+    await close();
   }
 }
 
-async function previewPaste(text, target = 'stage') {
-  return runPaste(text, target);
+async function previewPaste(text, target = 'stage', options = {}) {
+  return runPaste(text, target, { onRow: options.onRow, includeSenders: options.includeSenders });
 }
 
 async function assignPaste(text, options = {}) {
+  const { includeSenders } = options;
   if (options.dryRun === true) {
-    return { ...(await runPaste(text, options.target)), dryRun: true, results: [] };
+    return { ...(await runPaste(text, options.target, { includeSenders })), dryRun: true, results: [] };
   }
-  return runPaste(text, options.target, { assign: true, onProgress: options.onProgress });
+  return runPaste(text, options.target, { assign: true, onProgress: options.onProgress, onRow: options.onRow, includeSenders });
 }
 
 async function main() {
@@ -423,6 +546,7 @@ module.exports = {
   previewPaste,
   assignPaste,
   assignOne,
+  processRows,
   loadExecutives,
   login,
   applyLast7DaysFilter,
