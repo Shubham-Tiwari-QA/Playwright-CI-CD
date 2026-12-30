@@ -7,6 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
+const session = require('./session');
 const { loadEnvFile } = require('../../utils/helpers');
 const {
   parseWhatsAppPaste,
@@ -67,8 +68,73 @@ async function login(page, config) {
   await page.goto(`${config.baseUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.locator('#email').fill(config.email);
   await page.locator('#password').fill(config.password);
+  const remember = page.locator('#remember-me, input[name*="remember" i]').first();
+  if (await remember.count()) {
+    await remember.check({ timeout: 5000 }).catch(() => remember.check({ force: true, timeout: 3000 }).catch(() => {}));
+  }
   await page.getByRole('button', { name: /sign in/i }).click();
   await page.waitForURL(/\/admin\//, { timeout: 45000, waitUntil: 'domcontentloaded' });
+}
+
+const pendingLogins = new Map();
+
+// Sign in with a hidden browser so the login page is never shown.
+function refreshSession(config, saved) {
+  if (!pendingLogins.has(config.target)) {
+    const job = (async () => {
+      const browser = await chromium.launch({ channel: config.channel, headless: true });
+      try {
+        const context = await browser.newContext({ storageState: saved || undefined, viewport: { width: 1440, height: 960 } });
+        const page = await context.newPage();
+        if (saved) await page.goto(`${config.baseUrl}/admin/dashboard`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+        if (!saved || !new URL(page.url()).pathname.startsWith('/admin')) {
+          await context.clearCookies();
+          await login(page, config);
+        }
+        const state = await context.storageState();
+        session.saveSession(config, state);
+        return state;
+      } catch (err) {
+        throw new Error(`Could not sign in to ${config.label} CRM. ${String(err.message || err).split('\n')[0]}`);
+      } finally {
+        await browser.close().catch(() => {});
+      }
+    })().finally(() => pendingLogins.delete(config.target));
+    pendingLogins.set(config.target, job);
+  }
+  return pendingLogins.get(config.target);
+}
+
+async function ensureSession(config) {
+  if (pendingLogins.has(config.target)) return pendingLogins.get(config.target);
+  const status = await session.checkSession(config);
+  const state = session.readSession(config);
+  if (status === 'valid' && state) return state;
+  return refreshSession(config, status === 'unknown' ? state : null);
+}
+
+async function keepSessionsAlive() {
+  for (const target of ['stage', 'live']) {
+    const config = crmConfig(target);
+    if (!pendingLogins.has(target) && session.readSession(config)) await session.checkSession(config);
+  }
+}
+
+const sessionContexts = new WeakSet();
+
+async function openCrm(page, config, url) {
+  const open = () => page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await open();
+  if (new URL(page.url()).pathname.startsWith('/admin')) return;
+  const context = page.context();
+  if (sessionContexts.has(context)) {
+    const state = await refreshSession(config);
+    await context.clearCookies();
+    await context.addCookies(state.cookies);
+  } else {
+    await login(page, config);
+  }
+  await open();
 }
 
 function showingCount(text) {
@@ -128,10 +194,7 @@ function leadNotFoundError(config, options = {}, lead = {}) {
 }
 
 async function openLeadBank(page, config, options = {}) {
-  await page.goto(`${config.baseUrl}/admin/lead/leadbank?show=20`, {
-    waitUntil: 'domcontentloaded',
-    timeout: 60000,
-  });
+  await openCrm(page, config, `${config.baseUrl}/admin/lead/leadbank?show=20`);
   await page.waitForTimeout(1500);
   const filter = normalizeDateFilter(options);
   if (filter !== 'all') {
@@ -250,12 +313,7 @@ async function searchLead(page, phone, options = {}) {
 }
 
 async function openLead(page, config, phone) {
-  const url = `${config.baseUrl}/admin/lead/leadbank?show=20&search=${encodeURIComponent(phone)}`;
-  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
-  if (/\/login/.test(new URL(page.url()).pathname)) {
-    await login(page, config);
-    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
-  }
+  await openCrm(page, config, `${config.baseUrl}/admin/lead/leadbank?show=20&search=${encodeURIComponent(phone)}`);
   await waitForSearchResult(page, phone);
   return readLead(page, phone);
 }
@@ -357,10 +415,11 @@ function matchError(match, row) {
 const crmOps = { openLead, leadExecutives, assignLead };
 
 // Process every row independently: a missing lead or executive only skips that row.
-async function processRows(parsedRows, executives, { page, config, assign, onProgress, onRow, recover, ops = crmOps }) {
+async function processRows(parsedRows, executives, { page, config, assign, onProgress, onRow, recover, refreshExecutives, ops = crmOps }) {
   const rows = [];
   const results = [];
-  const known = [...executives];
+  let known = [...executives];
+  let stale = typeof refreshExecutives === 'function';
   const checked = new Set();
   let stopped = '';
 
@@ -381,6 +440,17 @@ async function processRows(parsedRows, executives, { page, config, assign, onPro
       match = matchRow(row, known);
       if (stopped) throw new Error(stopped);
       if (row.validPhone) lead = await findLead(row.phone);
+
+      // The saved list is only a starting point; confirm it against CRM before assigning.
+      if (stale && row.validPhone && (lead.found || match.status !== 'matched')) {
+        const fresh = await refreshExecutives(page, lead);
+        if (fresh && fresh.length) {
+          if (lead.found && fresh.moved) lead = await findLead(row.phone);
+          known = [...fresh];
+          stale = false;
+          match = matchRow(row, known);
+        }
+      }
 
       const key = String(row.executive || '').toLowerCase();
       if (lead.found && match.status === 'unmatched' && !checked.has(key)) {
@@ -453,20 +523,35 @@ async function runPaste(text, target, { assign = false, onProgress, onRow, inclu
   const parsed = parseWhatsAppPaste(text, { includeSenders });
   const config = crmConfig(target);
   let browser = null;
+  let current = null;
   const close = async () => {
+    if (current && !current.isClosed() && current.url().startsWith(`${config.baseUrl}/admin`)) {
+      const state = await current.context().storageState().catch(() => null);
+      if (state) session.saveSession(config, state);
+    }
+    current = null;
     if (browser) await browser.close().catch(() => {});
     browser = null;
   };
   const start = async () => {
+    const storageState = await ensureSession(config);
     browser = await chromium.launch({
       channel: config.channel,
       headless: !config.headed,
       args: config.headed ? ['--start-maximized'] : [],
     });
-    const page = await browser.newPage({ viewport: config.headed ? null : { width: 1440, height: 960 } });
+    const context = await browser.newContext({ storageState, viewport: config.headed ? null : { width: 1440, height: 960 } });
+    sessionContexts.add(context);
+    const page = await context.newPage();
     page.setDefaultTimeout(30000);
-    await login(page, config);
+    current = page;
     return page;
+  };
+  const refreshExecutives = async (page, lead) => {
+    let fresh = lead.found ? await leadExecutives(page, lead).catch(() => []) : [];
+    if (!fresh.length) fresh = Object.assign(await loadExecutives(page, config), { moved: true });
+    session.cacheExecutives(config, fresh);
+    return fresh;
   };
   let recoveries = 0;
   const recover = async (page) => {
@@ -479,8 +564,12 @@ async function runPaste(text, target, { assign = false, onProgress, onRow, inclu
 
   try {
     const page = await start();
-    const executives = await loadExecutives(page, config);
-    const done = await processRows(parsed.rows, executives, { page, config, assign, onProgress, onRow, recover });
+    const cached = session.readCachedExecutives(config);
+    const executives = cached || await loadExecutives(page, config);
+    if (!cached) session.cacheExecutives(config, executives);
+    const done = await processRows(parsed.rows, executives, {
+      page, config, assign, onProgress, onRow, recover, refreshExecutives: cached ? refreshExecutives : null,
+    });
     const { results } = done;
     const data = {
       ok: true,
@@ -549,6 +638,8 @@ module.exports = {
   processRows,
   loadExecutives,
   login,
+  ensureSession,
+  keepSessionsAlive,
   applyLast7DaysFilter,
   applyDateFilter,
   searchLead,

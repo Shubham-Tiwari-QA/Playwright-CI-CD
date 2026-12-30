@@ -361,10 +361,51 @@ async function testContinuation() {
     ['ok', 'skip', 'skip', 'skip', 'fail', 'ok']);
 }
 
-testContinuation()
-  .then(() => results.push({ name: 'missing executives and leads are skipped and the rest continue', ok: true }))
-  .catch((err) => results.push({ name: 'missing executives and leads are skipped and the rest continue', ok: false, error: err.message }))
-  .then(report);
+test('saved CRM session is reused only for the same account and environment', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const session = require('./session');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bulk-session-'));
+  const config = { target: 'stage', label: 'Staging', baseUrl: 'https://crm.test', email: 'a@test' };
+  const state = { cookies: [], origins: [] };
+  assert.strictEqual(session.readSession(config, dir), null);
+  session.saveSession(config, state, dir);
+  assert.deepStrictEqual(session.readSession(config, dir), state);
+  assert.strictEqual(session.readSession({ ...config, email: 'b@test' }, dir), null);
+  assert.strictEqual(session.readSession({ ...config, target: 'live' }, dir), null);
+  session.clearSession(config, dir);
+  assert.strictEqual(session.readSession(config, dir), null);
+  session.cacheExecutives(config, crmNames, dir);
+  assert.deepStrictEqual(session.readCachedExecutives(config, dir), crmNames);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+async function testRefresh() {
+  const { processRows } = require('./assign-leads');
+  const rows = parseWhatsAppPaste('6000000501 assign to Abhay Singh\n6000000502 assign to Abhay Singh').rows;
+  let refreshes = 0;
+  const out = await processRows(rows, [{ value: 'old', text: 'Abhay Singh' }], {
+    page: {}, config: { label: 'Staging' }, assign: true,
+    refreshExecutives: async () => { refreshes += 1; return [{ value: 'new', text: 'Abhay Singh' }]; },
+    ops: {
+      openLead: async () => ({ found: true, assignedTo: '' }),
+      leadExecutives: async () => [],
+      assignLead: async (p, c, phone, e) => ({ ok: true, phone, value: e.value }),
+    },
+  });
+  assert.strictEqual(refreshes, 1);
+  assert.deepStrictEqual(out.results.map((r) => r.value), ['new', 'new']);
+}
+
+const asyncTest = (name, fn) => fn()
+  .then(() => results.push({ name, ok: true }))
+  .catch((err) => results.push({ name, ok: false, error: err.message }));
+
+Promise.all([
+  asyncTest('missing executives and leads are skipped and the rest continue', testContinuation),
+  asyncTest('saved executive list is refreshed from CRM before assigning', testRefresh),
+]).then(report);
 
 function report() {
   const failed = results.filter((r) => !r.ok);

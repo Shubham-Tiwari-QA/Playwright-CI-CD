@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { loadEnvFile } = require('../../utils/helpers');
 const { parseWhatsAppPaste, last7DaysWindow, dateFilterWindow, normalizeDateFilter } = require('./parse-whatsapp');
-const { previewPaste, assignPaste, crmConfig, normalizeTarget } = require('./assign-leads');
+const { previewPaste, assignPaste, crmConfig, normalizeTarget, keepSessionsAlive } = require('./assign-leads');
 const { recordAssignment, listHistory, readSkipped, recordSkipped, listSkipped, customWindow } = require('./history');
 
 const root = path.join(__dirname, '..', '..');
@@ -126,6 +126,13 @@ async function execute(current, text) {
 
 // Import earlier skipped leads before any new run is logged.
 try { readSkipped(); } catch (err) { console.error(`Could not load skipped leads: ${err.message}`); }
+
+// CRM sessions last about two hours, so extend saved ones while the panel is idle.
+const refreshSessions = () => {
+  if (!running) keepSessionsAlive().catch((err) => console.error(`Could not refresh CRM session: ${err.message}`));
+};
+setTimeout(refreshSessions, 5000).unref();
+setInterval(refreshSessions, 15 * 60 * 1000).unref();
 
 process.on('unhandledRejection', (err) => console.error('Unhandled error:', err && err.message ? err.message : err));
 
