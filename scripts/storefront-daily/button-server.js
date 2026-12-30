@@ -206,6 +206,10 @@ const server = http.createServer(async (req, res) => {
     return serveFile(res, path.join(publicDir, 'index.html'), 'text/html; charset=utf-8');
   }
 
+  if (req.method === 'GET' && url.pathname === '/api/health') {
+    return sendJson(res, 200, { ok: true, port: PORT, running });
+  }
+
   if (req.method === 'POST' && url.pathname === '/api/run') {
     if (running) {
       return sendJson(res, 409, {
@@ -246,7 +250,7 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log('Open that page and click "Run Daily Check".');
 
   // Open browser on Windows.
-  if (process.platform === 'win32') {
+  if (process.platform === 'win32' && process.env.STOREFRONT_OPEN_BROWSER !== '0') {
     try {
       const browser = spawn('cmd', ['/c', 'start', '', page], {
         windowsHide: true,

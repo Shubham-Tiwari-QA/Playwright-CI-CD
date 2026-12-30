@@ -62,7 +62,8 @@
     "hr-mail:button": "node scripts/hr-mail/button-server.js",
     "irctc:finder": "node irctc-seat-finder/server.js",
     "bulk-assign:button": "node scripts/bulk-lead-assign/button-server.js",
-    "bulk-assign:parse-test": "node scripts/bulk-lead-assign/test-parser.js"
+    "bulk-assign:parse-test": "node scripts/bulk-lead-assign/test-parser.js",
+    "all-local-servers:button": "node scripts/all-local-servers/button-server.js"
   },
   "keywords": [],
   "author": "",

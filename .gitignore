@@ -68,3 +68,6 @@ jmeter.log
 
 # Local linked worktrees (each has its own Git checkout and must not be nested)
 /.worktrees/
+
+# Local server logs
+/logs/

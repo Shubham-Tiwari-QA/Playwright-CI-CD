@@ -1,0 +1,75 @@
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&display=swap');
+:root {
+  --red: #e9424e;
+  --ink: #1e293b;
+  --mute: #64748b;
+  --line: #e2e8f0;
+  --blue: #2563eb;
+  --green: #16a34a;
+  --bg: #f1f5f9;
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink); font-family: "Segoe UI", sans-serif; font-size: 16px; }
+.top { background: var(--red); min-height: 72px; display: flex; align-items: center; justify-content: center; padding: 8px 20px; }
+.top-inner { width: min(1120px, 100%); }
+.logo { height: 46px; width: auto; display: block; }
+.page { width: min(1040px, calc(100% - 28px)); margin: 0 auto; padding: 28px 0 48px; }
+h1 { margin: 0; text-align: center; font-family: "Playfair Display", Georgia, serif; font-size: 34px; line-height: 1.15; }
+.lead { margin: 8px 0 22px; text-align: center; color: var(--mute); font-size: 15px; }
+.card { background: #fff; border-radius: 20px; box-shadow: 0 4px 24px rgba(0,0,0,.06), 0 1px 4px rgba(0,0,0,.04); padding: 26px; }
+
+.master { display: flex; align-items: center; gap: 24px; padding-bottom: 24px; border-bottom: 1px solid var(--line); }
+button { font: inherit; cursor: pointer; }
+button:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+.start-all {
+  flex: 0 0 auto; min-width: 280px; padding: 18px 28px; border: 0; border-radius: 14px;
+  background: var(--red); color: #fff; font-size: 19px; font-weight: 700;
+  box-shadow: 0 6px 16px rgba(233,66,78,.28);
+}
+.start-all:hover:not(:disabled) { background: #d6333f; }
+.start-all:disabled { cursor: default; opacity: .75; }
+.start-all.done { background: var(--green); box-shadow: none; opacity: 1; }
+.summary { flex: 1; min-width: 0; }
+.summary strong { font-size: 17px; }
+.bar { height: 8px; margin: 10px 0 8px; background: var(--line); border-radius: 99px; overflow: hidden; }
+.bar span { display: block; height: 100%; width: 0; background: var(--green); transition: width .3s; }
+.summary p { margin: 0; min-height: 20px; color: var(--mute); font-size: 14px; overflow-wrap: anywhere; }
+.summary p.bad { color: #b91c1c; }
+
+.sec { padding-top: 22px; }
+.sec-title { margin: 0 0 14px; color: var(--blue); font-size: 12px; font-weight: 700; letter-spacing: 1.6px; text-transform: uppercase; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+
+.svc {
+  display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 16px;
+  background: #fafbff; color: var(--ink); border: 1.5px solid #cbd5e1; border-radius: 14px;
+  transition: border-color .15s, background .15s, transform .15s;
+}
+.svc:hover:not(:disabled) { border-color: var(--blue); transform: translateY(-1px); }
+.svc:disabled { cursor: default; }
+.svc .name { font-size: 17px; font-weight: 700; line-height: 1.25; }
+.svc .desc { color: var(--mute); font-size: 13px; flex: 1; overflow-wrap: anywhere; }
+.svc .foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; font-size: 13px; }
+.svc .state { display: inline-flex; align-items: center; gap: 6px; color: var(--mute); font-weight: 600; }
+.svc .state::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #94a3b8; }
+.svc .act { color: var(--blue); font-weight: 700; white-space: nowrap; }
+
+.svc.on { background: #f0fdf4; border-color: #86efac; }
+.svc.on:hover:not(:disabled) { border-color: var(--green); }
+.svc.on .state, .svc.on .act { color: #15803d; }
+.svc.on .state::before { background: var(--green); }
+.svc.starting { background: #eff6ff; border-color: #93c5fd; }
+.svc.starting .state { color: var(--blue); }
+.svc.starting .state::before { background: var(--blue); animation: pulse 1s infinite; }
+.svc.error { background: #fef2f2; border-color: #fca5a5; }
+.svc.error .state, .svc.error .desc { color: #b91c1c; }
+.svc.error .state::before { background: #dc2626; }
+.svc.missing { opacity: .6; }
+@keyframes pulse { 50% { opacity: .25; } }
+
+@media (max-width: 640px) {
+  h1 { font-size: 28px; }
+  .card { padding: 18px; }
+  .master { flex-direction: column; align-items: stretch; gap: 16px; }
+  .start-all { min-width: 0; }
+}
