@@ -383,11 +383,11 @@ test('saved CRM session is reused only for the same account and environment', ()
 
 async function testRefresh() {
   const { processRows } = require('./assign-leads');
-  const rows = parseWhatsAppPaste('6000000501 assign to Abhay Singh\n6000000502 assign to Abhay Singh').rows;
+  const rows = parseWhatsAppPaste('6000000501 assign to New Person\n6000000502 assign to New Person').rows;
   let refreshes = 0;
   const out = await processRows(rows, [{ value: 'old', text: 'Abhay Singh' }], {
     page: {}, config: { label: 'Staging' }, assign: true,
-    refreshExecutives: async () => { refreshes += 1; return [{ value: 'new', text: 'Abhay Singh' }]; },
+    refreshExecutives: async () => { refreshes += 1; return [{ value: 'new', text: 'New Person' }]; },
     ops: {
       openLead: async () => ({ found: true, assignedTo: '' }),
       leadExecutives: async () => [],

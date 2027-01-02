@@ -80,9 +80,10 @@ async function execute(current, text) {
   try {
     // CRM lookup always searches every date; the date filter only applies to history.
     const data = mode === 'preview'
-      ? await previewPaste(text, target, { onRow, includeSenders })
+      ? await previewPaste(text, target, { onRow, includeSenders, keepOpen: true })
       : await assignPaste(text, {
         dryRun: false,
+        keepOpen: true,
         includeSenders,
         target,
         onRow,
