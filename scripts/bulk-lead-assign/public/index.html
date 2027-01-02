@@ -108,6 +108,7 @@
     .btn-secondary { background: var(--surface); color: var(--text); border-color: #d1d5db; }
     .btn-secondary:hover:not(:disabled) { background: var(--subtle); }
     .btn-link { border: 0; background: none; color: var(--brand); font-weight: 600; cursor: pointer; padding: 0; }
+    .history-hidden { display: none; }
     button:disabled, select:disabled { opacity: .55; cursor: not-allowed; }
     .spinner { width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
@@ -322,7 +323,11 @@
       </div>
     </section>
 
-    <section class="card stack">
+    <div class="stack" style="display:flex;justify-content:flex-end;">
+      <button id="viewHistoryBtn" class="btn btn-secondary" type="button">View history</button>
+    </div>
+
+    <section id="historySection" class="card stack history-hidden">
       <div class="card-head">
         <div>
           <h2>Assignment history</h2>
@@ -331,11 +336,11 @@
         <div class="filter">
           <label for="dateFilter" class="muted">Period</label>
           <select id="dateFilter">
+            <option value="today" selected>Today</option>
             <option value="all">All time</option>
-            <option value="today">Today</option>
             <option value="yesterday">Yesterday</option>
             <option value="tomorrow">Tomorrow</option>
-            <option value="last7" selected>Last 7 days</option>
+            <option value="last7">Last 7 days</option>
           </select>
           <span class="muted" id="dateRangeLabel"></span>
         </div>
@@ -710,6 +715,15 @@
     }
 
     let historyRequest = 0;
+    $('viewHistoryBtn').onclick = () => {
+      const section = $('historySection');
+      const hidden = section.classList.toggle('history-hidden');
+      $('viewHistoryBtn').textContent = hidden ? 'View history' : 'Hide history';
+      if (!hidden) {
+        section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        loadHistory();
+      }
+    };
     async function loadHistory() {
       const requestId = ++historyRequest;
       try {

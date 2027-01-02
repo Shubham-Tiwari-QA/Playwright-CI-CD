@@ -73,7 +73,14 @@ async function login(page, config) {
     await remember.check({ timeout: 5000 }).catch(() => remember.check({ force: true, timeout: 3000 }).catch(() => {}));
   }
   await page.getByRole('button', { name: /sign in/i }).click();
-  await page.waitForURL(/\/admin\//, { timeout: 45000, waitUntil: 'domcontentloaded' });
+  const outcome = await Promise.race([
+    page.waitForURL(/\/admin\//, { timeout: 45000, waitUntil: 'domcontentloaded' }).then(() => 'ok'),
+    page.getByText(/credentials do not match|too many login attempts/i).first()
+      .waitFor({ state: 'visible', timeout: 45000 }).then(() => 'rejected'),
+  ]);
+  if (outcome !== 'ok') {
+    throw new Error(`${config.label} CRM rejected the saved login. Update the credentials in the .env file.`);
+  }
 }
 
 const pendingLogins = new Map();
@@ -195,7 +202,7 @@ function leadNotFoundError(config, options = {}, lead = {}) {
 
 async function openLeadBank(page, config, options = {}) {
   await openCrm(page, config, `${config.baseUrl}/admin/lead/leadbank?show=20`);
-  await page.waitForTimeout(1500);
+  await searchBox(page).waitFor({ state: 'visible', timeout: 20000 }).catch(() => {});
   const filter = normalizeDateFilter(options);
   if (filter !== 'all') {
     await applyDateFilter(page, filter, options.now);
@@ -261,16 +268,22 @@ async function readLead(page, phone) {
   if (!(await row.isVisible().catch(() => false))) {
     return { found: false, assignedTo: '', generatedAt: '', updatedAt: '', status: 'not-found' };
   }
-  const cells = await row.locator('td').allInnerTexts();
-  const cell = (i) => (cells.at(i) || '').replace(/\s+/g, ' ').trim();
-  return {
-    found: true,
-    row,
-    text: cells.join(' ').replace(/\s+/g, ' ').trim(),
-    assignedTo: cell(-2),
-    generatedAt: cell(7),
-    updatedAt: cell(8),
-  };
+  const data = await row.evaluate((tr) => {
+    const table = tr.closest('table');
+    const headers = table ? [...table.querySelectorAll('thead th')].map((h) => (h.innerText || '').replace(/\s+/g, ' ').trim()) : [];
+    const cells = [...tr.querySelectorAll('td')].map((c) => (c.innerText || '').replace(/\s+/g, ' ').trim());
+    const col = (name, fallback) => {
+      const index = headers.findIndex((h) => h.toLowerCase() === name);
+      return cells[index >= 0 ? index : fallback] || '';
+    };
+    return {
+      text: cells.join(' '),
+      assignedTo: col('assigned to', cells.length - 2),
+      generatedAt: col('generated at', 7),
+      updatedAt: col('updated at', 8),
+    };
+  });
+  return { found: true, row, ...data };
 }
 
 async function waitForSearchResult(page, phone, timeout = 40000) {
@@ -285,7 +298,7 @@ async function waitForSearchResult(page, phone, timeout = 40000) {
     }, phone).catch(() => '');
     if (state === 'login') throw new Error('CRM session expired.');
     if (state) return state;
-    await sleep(300);
+    await sleep(150);
   }
   throw new Error(`The CRM search for ${phone} timed out. Please try again.`);
 }
@@ -312,7 +325,52 @@ async function searchLead(page, phone, options = {}) {
   return readLead(page, phone);
 }
 
+async function closeAssignModal(page) {
+  const select = page.locator('#assignto');
+  if (!(await select.isVisible().catch(() => false))) return;
+  const close = page.getByRole('button', { name: /^CLOSE$/i }).first();
+  if (await close.isVisible().catch(() => false)) await close.click().catch(() => {});
+  else await page.keyboard.press('Escape').catch(() => {});
+  await select.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
+}
+
+async function searchOnPage(page, phone) {
+  await closeAssignModal(page);
+  const search = searchBox(page);
+  await search.waitFor({ state: 'visible', timeout: 8000 });
+  const response = page
+    .waitForResponse((res) => /livewire/i.test(res.url()) && res.request().method() === 'POST', { timeout: 20000 })
+    .catch(() => null);
+  await search.fill(phone);
+  await search.press('Enter');
+  await response;
+  const deadline = Date.now() + 20000;
+  while (Date.now() < deadline) {
+    const state = await page.evaluate((p) => {
+      const box = document.querySelector('#search') || document.querySelector('input[placeholder*="Search"]');
+      const typed = box ? String(box.value || '').replace(/\D/g, '') : '';
+      if (typed && typed !== p && !typed.endsWith(p)) return '';
+      const rows = [...document.querySelectorAll('table tbody tr')].map((r) => r.innerText || '');
+      if (rows.some((t) => t.replace(/\D/g, '').includes(p))) return 'found';
+      if (rows.some((t) => /no (?:leads?|data|records?|results?) (?:found|available)/i.test(t))) return 'none';
+      if (/\/login/.test(location.pathname)) return 'login';
+      return '';
+    }, phone).catch(() => '');
+    if (state === 'login') throw new Error('CRM session expired.');
+    if (state) return readLead(page, phone);
+    await sleep(150);
+  }
+  throw new Error(`The CRM search for ${phone} timed out. Please try again.`);
+}
+
 async function openLead(page, config, phone) {
+  if (!page.isClosed() && page.url().includes('/admin/lead/leadbank')) {
+    try {
+      return await searchOnPage(page, phone);
+    } catch (err) {
+      if (page.isClosed()) throw err;
+    }
+  }
   await openCrm(page, config, `${config.baseUrl}/admin/lead/leadbank?show=20&search=${encodeURIComponent(phone)}`);
   await waitForSearchResult(page, phone);
   return readLead(page, phone);
@@ -366,18 +424,20 @@ async function saveAssignment(page, hit, executive) {
   if (!res) throw new Error('CRM did not respond after saving the assignment.');
   if (!res.ok()) throw new Error(`CRM could not save the assignment (HTTP ${res.status()}).`);
   await select.waitFor({ state: 'hidden', timeout: 10000 }).catch(() => {});
-  await Promise.race([refreshed, sleep(5000)]);
-  await sleep(300);
+  await Promise.race([refreshed, sleep(2500)]);
 }
 
 async function verifyAssignment(page, config, phone, executive) {
-  const deadline = Date.now() + 8000;
+  const deadline = Date.now() + 12000;
   while (Date.now() < deadline) {
     const lead = await readLead(page, phone).catch(() => ({ found: false }));
     if (isAssignedTo(lead, executive)) return lead;
-    await sleep(300);
+    await sleep(200);
   }
-  return openLead(page, config, phone);
+  // The table can still show the previous owner. Reload this lead before deciding.
+  await openCrm(page, config, `${config.baseUrl}/admin/lead/leadbank?show=20&search=${encodeURIComponent(phone)}`);
+  await waitForSearchResult(page, phone);
+  return readLead(page, phone);
 }
 
 async function assignLead(page, config, phone, executive, hit) {
@@ -393,7 +453,7 @@ async function assignLead(page, config, phone, executive, hit) {
     executive: executive.text,
     previous: hit.assignedTo,
     assignedTo: verify.assignedTo || '',
-    error: assigned ? '' : 'CRM did not confirm the new lead owner.',
+    error: assigned ? '' : `CRM still shows ${verify.assignedTo || 'no owner'} instead of ${executive.text}.`,
   };
 }
 
@@ -442,7 +502,7 @@ async function processRows(parsedRows, executives, { page, config, assign, onPro
       if (row.validPhone) lead = await findLead(row.phone);
 
       // The saved list is only a starting point; confirm it against CRM before assigning.
-      if (stale && row.validPhone && (lead.found || match.status !== 'matched')) {
+      if (stale && row.validPhone && match.status !== 'matched') {
         const fresh = await refreshExecutives(page, lead);
         if (fresh && fresh.length) {
           if (lead.found && fresh.moved) lead = await findLead(row.phone);
@@ -456,6 +516,7 @@ async function processRows(parsedRows, executives, { page, config, assign, onPro
       if (lead.found && match.status === 'unmatched' && !checked.has(key)) {
         checked.add(key);
         const extra = await ops.leadExecutives(page, lead).catch(() => []);
+        if (!assign) await closeAssignModal(page).catch(() => {});
         const ids = new Set(known.map((e) => String(e.value)));
         known.push(...extra.filter((e) => !ids.has(String(e.value))));
         match = matchRow(row, known);
@@ -519,21 +580,67 @@ async function processRows(parsedRows, executives, { page, config, assign, onPro
   return { rows, results, executives: known };
 }
 
-async function runPaste(text, target, { assign = false, onProgress, onRow, includeSenders } = {}) {
+let shared = null;
+
+async function closeShared() {
+  const held = shared;
+  shared = null;
+  if (!held) return;
+  if (held.page && !held.page.isClosed() && held.page.url().startsWith(`${held.baseUrl}/admin`)) {
+    const state = await held.page.context().storageState().catch(() => null);
+    if (state) session.saveSession(held.config, state);
+  }
+  if (held.browser) await held.browser.close().catch(() => {});
+}
+
+async function openShared(config) {
+  if (shared && shared.target === config.target && shared.browser.isConnected() && !shared.page.isClosed()) {
+    return shared.page;
+  }
+  await closeShared();
+  const storageState = await ensureSession(config);
+  const browser = await chromium.launch({
+    channel: config.channel,
+    headless: !config.headed,
+    args: config.headed ? ['--start-maximized'] : [],
+  });
+  const context = await browser.newContext({ storageState, viewport: config.headed ? null : { width: 1440, height: 960 } });
+  sessionContexts.add(context);
+  await context.route('**/*', (route) => {
+    const type = route.request().resourceType();
+    if (type === 'image' || type === 'font' || type === 'media') return route.abort();
+    return route.continue();
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(30000);
+  shared = { target: config.target, baseUrl: config.baseUrl, config, browser, page };
+  return page;
+}
+
+async function runPaste(text, target, { assign = false, onProgress, onRow, includeSenders, keepOpen = false } = {}) {
   const parsed = parseWhatsAppPaste(text, { includeSenders });
   const config = crmConfig(target);
   let browser = null;
   let current = null;
   const close = async () => {
-    if (current && !current.isClosed() && current.url().startsWith(`${config.baseUrl}/admin`)) {
-      const state = await current.context().storageState().catch(() => null);
-      if (state) session.saveSession(config, state);
+    if (keepOpen) {
+      if (current && !current.isClosed() && current.url().startsWith(`${config.baseUrl}/admin`)) {
+        const state = await current.context().storageState().catch(() => null);
+        if (state) session.saveSession(config, state);
+      }
+      return;
     }
     current = null;
-    if (browser) await browser.close().catch(() => {});
     browser = null;
+    await closeShared();
   };
   const start = async () => {
+    if (keepOpen) {
+      current = await openShared(config);
+      browser = shared.browser;
+      return current;
+    }
+    await closeShared();
     const storageState = await ensureSession(config);
     browser = await chromium.launch({
       channel: config.channel,
@@ -542,13 +649,20 @@ async function runPaste(text, target, { assign = false, onProgress, onRow, inclu
     });
     const context = await browser.newContext({ storageState, viewport: config.headed ? null : { width: 1440, height: 960 } });
     sessionContexts.add(context);
+    await context.route('**/*', (route) => {
+      const type = route.request().resourceType();
+      if (type === 'image' || type === 'font' || type === 'media') return route.abort();
+      return route.continue();
+    });
     const page = await context.newPage();
     page.setDefaultTimeout(30000);
     current = page;
+    shared = { target: config.target, baseUrl: config.baseUrl, config, browser, page };
     return page;
   };
   const refreshExecutives = async (page, lead) => {
     let fresh = lead.found ? await leadExecutives(page, lead).catch(() => []) : [];
+    if (fresh.length && !assign) await closeAssignModal(page).catch(() => {});
     if (!fresh.length) fresh = Object.assign(await loadExecutives(page, config), { moved: true });
     session.cacheExecutives(config, fresh);
     return fresh;
@@ -558,7 +672,9 @@ async function runPaste(text, target, { assign = false, onProgress, onRow, inclu
     if (browser && browser.isConnected() && !page.isClosed()) return page;
     if (recoveries >= 2) throw new Error('The CRM browser was closed.');
     recoveries += 1;
-    await close();
+    await closeShared();
+    current = null;
+    browser = null;
     return start();
   };
 
@@ -595,15 +711,15 @@ async function runPaste(text, target, { assign = false, onProgress, onRow, inclu
 }
 
 async function previewPaste(text, target = 'stage', options = {}) {
-  return runPaste(text, target, { onRow: options.onRow, includeSenders: options.includeSenders });
+  return runPaste(text, target, { onRow: options.onRow, includeSenders: options.includeSenders, keepOpen: options.keepOpen });
 }
 
 async function assignPaste(text, options = {}) {
   const { includeSenders } = options;
   if (options.dryRun === true) {
-    return { ...(await runPaste(text, options.target, { includeSenders })), dryRun: true, results: [] };
+    return { ...(await runPaste(text, options.target, { includeSenders, keepOpen: options.keepOpen })), dryRun: true, results: [] };
   }
-  return runPaste(text, options.target, { assign: true, onProgress: options.onProgress, onRow: options.onRow, includeSenders });
+  return runPaste(text, options.target, { assign: true, onProgress: options.onProgress, onRow: options.onRow, includeSenders, keepOpen: options.keepOpen });
 }
 
 async function main() {
@@ -621,6 +737,8 @@ async function main() {
   const out = dryRun ? await previewPaste(text) : await assignPaste(text, { dryRun: false });
   console.log(JSON.stringify(out, null, 2));
 }
+
+process.on('exit', () => { if (shared && shared.browser) shared.browser.close().catch(() => {}); });
 
 if (require.main === module) {
   main().catch((err) => {
@@ -640,6 +758,7 @@ module.exports = {
   login,
   ensureSession,
   keepSessionsAlive,
+  closeShared,
   applyLast7DaysFilter,
   applyDateFilter,
   searchLead,
